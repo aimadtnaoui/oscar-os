@@ -4,7 +4,12 @@ import type { PoolOptions } from "mysql2/promise";
 // Never pass a URI to the driver: query parameters could override safety options.
 export function databaseOptions(value: string | undefined): PoolOptions {
   try {
-    if (!value || /[\r\n\t]/.test(value)) throw new Error();
+    // Check the raw path before URL normalizes dot segments to a different database.
+    if (
+      !value ||
+      !/^mysql:\/\/[^/?#\s\\]+\/[^/?#\s\\]+(?:\?ssl=true)?$/.test(value)
+    )
+      throw new Error();
     const url = new URL(value);
     const host = url.hostname.replace(/^\[|\]$/g, "");
     const user = decodeURIComponent(url.username);
@@ -19,8 +24,7 @@ export function databaseOptions(value: string | undefined): PoolOptions {
       !password ||
       !port ||
       !/^[A-Za-z0-9_-]{1,64}$/.test(database) ||
-      url.hash ||
-      (url.search && url.search !== "?ssl=true") ||
+      (user + password).includes("\0") ||
       (!local && isIP(host))
     )
       throw new Error();

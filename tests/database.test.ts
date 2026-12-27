@@ -56,6 +56,10 @@ it.each([
   "localhost:0/test",
   "localhost:65536/test",
   "localhost/test/other",
+  "localhost/test/../other",
+  "localhost/test/%2e%2e/other",
+  "localhost/test ",
+  "localhost/test?ssl=true&ssl=false",
   "localhost/test?multipleStatements=true",
   "localhost/test?ssl=false",
   "localhost/test#fragment",
@@ -64,6 +68,14 @@ it.each([
   expect(() => databaseOptions("mysql://" + authority + suffix)).toThrow(
     /^Invalid database configuration$/,
   );
+});
+
+it("rejects invalid encoded credentials without retaining the URL", () => {
+  for (const bad of ["%00", "%ZZ"]) {
+    expect(() =>
+      databaseOptions("mysql://test:" + bad + "@localhost/db"),
+    ).toThrow(/^Invalid database configuration$/);
+  }
 });
 
 it("keeps the application alive without echoing a broken DATABASE_URL", async () => {

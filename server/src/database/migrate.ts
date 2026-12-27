@@ -9,9 +9,7 @@ async function main() {
   const apply = args[0] === "--apply";
   const database = configuredDatabase();
   try {
-    const count = await database.withSession((_, connection) =>
-      runMigrations(connection, "database/migrations", apply),
-    );
+    const count = await runMigrations(database, "database/migrations", apply);
     console.log(`${apply ? "Applied" : "Pending"} migrations: ${count}`);
   } finally {
     await database.close();

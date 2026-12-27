@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { PoolConnection, RowDataPacket } from "mysql2/promise";
+import type {
+  PoolConnection,
+  ResultSetHeader,
+  RowDataPacket,
+} from "mysql2/promise";
+import type { createDatabase } from "./database.js";
 
 export async function readMigrations(directory: string) {
   const files = (await readdir(directory))
@@ -40,9 +45,12 @@ type Migrations = Awaited<ReturnType<typeof readMigrations>>;
 
 async function pending(connection: PoolConnection, files: Migrations) {
   const [tables] = await connection.query<RowDataPacket[]>(
-    "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'oscar_migrations'",
+    "SELECT ENGINE AS engine FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'oscar_migrations'",
   );
   if (!tables.length) return files;
+  if (tables.length !== 1 || tables[0]?.engine !== "InnoDB") {
+    throw new Error("Unexpected migration journal engine");
+  }
   const [history] = await connection.query<RowDataPacket[]>(
     "SELECT name, checksum, applied_at FROM oscar_migrations ORDER BY name",
   );
@@ -63,12 +71,19 @@ async function pending(connection: PoolConnection, files: Migrations) {
 const lock = "SHA2(CONCAT('oscar:migrate:', DATABASE()), 256)";
 
 export async function runMigrations(
-  connection: PoolConnection,
+  database: ReturnType<typeof createDatabase>,
   directory: string,
   apply = false,
 ) {
   const files = await readMigrations(directory);
-  if (!apply) return (await pending(connection, files)).length;
+  // MySQL DDL commits active work. Never take the caller's transaction connection.
+  return database.withSession(async (_, connection) => {
+    if (!apply) return (await pending(connection, files)).length;
+    return applyPending(connection, files);
+  });
+}
+
+async function applyPending(connection: PoolConnection, files: Migrations) {
   const [locks] = await connection.query<RowDataPacket[]>(
     `SELECT GET_LOCK(${lock}, 0) AS acquired`,
   );
@@ -90,10 +105,12 @@ export async function runMigrations(
         [file.name, file.checksum],
       );
       await connection.query(file.sql);
-      await connection.execute(
-        "UPDATE oscar_migrations SET applied_at = UTC_TIMESTAMP(6) WHERE name = ? AND applied_at IS NULL",
-        [file.name],
+      const [result] = await connection.execute<ResultSetHeader>(
+        "UPDATE oscar_migrations SET applied_at = UTC_TIMESTAMP(6) WHERE name = ? AND checksum = ? AND applied_at IS NULL",
+        [file.name, file.checksum],
       );
+      if (result.affectedRows !== 1)
+        throw new Error("Migration history needs review");
     }
     return changes.length;
   } finally {
