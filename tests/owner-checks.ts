@@ -1,3 +1,4 @@
+import { checkDiscipline } from "./discipline-checks";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { expect } from "vitest";
@@ -16,7 +17,13 @@ export async function checkOwner({
 }: Awaited<ReturnType<typeof isolatedDatabase>>) {
   const password = randomBytes(24).toString("hex");
   const origin = "https://oscaros.store";
-  const access = { hash: await hashPassword(password), origin, database: db };
+  let day = "2027-01-04";
+  const access = {
+    clock: () => new Date(day + "T12:00Z"),
+    hash: await hashPassword(password),
+    origin,
+    database: db,
+  };
   const app = createApp("client/public", db.ready, access).listen(
     0,
     "127.0.0.1",
@@ -49,6 +56,7 @@ export async function checkOwner({
     expect((await send("register", {})).status).toBe(404);
     expect((await send("settings", {})).status).toBe(401);
     expect((await send("years", {})).status).toBe(401);
+    expect((await send("discipline", { year: 2027 })).status).toBe(401);
     expect(
       (await send("login", { password }, "https://other.invalid")).status,
     ).toBe(403);
@@ -79,6 +87,9 @@ export async function checkOwner({
       revision: 1,
     });
     expect(first.years).toEqual([2027]);
+    await checkDiscipline(send, reader, (value) => {
+      day = value;
+    });
     const rows = await reader.withSession((orm) =>
       orm.select().from(sessions).execute(),
     );
@@ -100,6 +111,9 @@ export async function checkOwner({
     const next = workspace.parse(await (await send("session")).json());
     expect(next.years).toEqual([2027, 2028]);
     expect(next.settings.activeYear).toBe(2028);
+    expect((await send("discipline", { year: 2027 })).status).toBe(409);
+    const carried = await (await send("discipline", { year: 2028 })).json();
+    expect(carried.habits).toHaveLength(6);
     expect((await send("settings", first.settings)).status).toBe(409);
     const edit = {
       ...next.settings,

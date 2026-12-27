@@ -1,3 +1,4 @@
+import { Discipline } from "./discipline/Discipline";
 import { Dial } from "./Dial";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -23,13 +24,7 @@ import { yearPosition } from "./calendar";
 
 const pages = [
   ["dashboard", "لوحة القيادة", "الرئيسية", LayoutDashboard],
-  [
-    "discipline",
-    "الانضباط اليومي",
-    "الانضباط",
-    ListChecks,
-    "لا توجد عادات مسجّلة",
-  ],
+  ["discipline", "الانضباط اليومي", "الانضباط", ListChecks],
   ["goals", "أهدافي", "أهدافي", Target, "لا توجد أهداف مسجّلة"],
   ["finance", "المالية", "المالية", Wallet, "لا توجد معاملات مالية"],
   ["evolution", "تطوّري", "تطوّري", TrendingUp, "لا توجد إنجازات مسجّلة"],
@@ -284,7 +279,21 @@ export function Shell(props: Props) {
         )}
         <div key={id} className="view">
           {id === "dashboard" ? (
-            <Dashboard settings={data.settings} />
+            <>
+              <Dashboard settings={data.settings} />
+              <Discipline
+                overview
+                key={data.settings.activeYear}
+                year={data.settings.activeYear}
+                refresh={access.refresh}
+              />
+            </>
+          ) : id === "discipline" ? (
+            <Discipline
+              key={data.settings.activeYear}
+              year={data.settings.activeYear}
+              refresh={access.refresh}
+            />
           ) : id === "settings" ? (
             <Preferences {...props} />
           ) : (

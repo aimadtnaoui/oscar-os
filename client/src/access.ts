@@ -6,7 +6,7 @@ import {
   type Workspace,
 } from "../../shared/workspace";
 
-async function request(path: string, body?: unknown) {
+export async function request(path: string, body?: unknown) {
   return fetch("/api/" + path, {
     cache: "no-store",
     signal: AbortSignal.timeout(12000),
@@ -144,6 +144,7 @@ export function useAccess() {
 
   return {
     data,
+    refresh,
     loading,
     busy,
     saved,

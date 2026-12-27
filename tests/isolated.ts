@@ -20,6 +20,11 @@ export const engines = [
     image:
       "mariadb:11.4@sha256:a106fece95d9c406df814614fb6c7922df0687a04b38810c794223e12758eca0",
   },
+  {
+    version: "12.3.4",
+    image:
+      "mariadb:12.3.4@sha256:b34e1f2b9d369e43e98f3345357ad009bbbe05ccba97c83f1ee616b6f614d021",
+  },
 ];
 
 export async function isolatedDatabase(image: string) {

@@ -1,3 +1,5 @@
+import { disciplineRequest } from "../../../shared/discipline.js";
+import { discipline } from "../discipline/store.js";
 import { createHmac, randomBytes } from "node:crypto";
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
@@ -17,6 +19,7 @@ export type OwnerAccess = {
   database: ReturnType<typeof createDatabase>;
   hash: string;
   origin: string;
+  clock?: () => Date;
 };
 
 export function ownerAccess(
@@ -61,18 +64,21 @@ export function ownerRoutes(access?: OwnerAccess) {
   const unavailable = (res: Response) => reject(res, 503, "UNAVAILABLE");
   const invalid = (res: Response) => reject(res, 400, "INVALID_REQUEST");
   let busy = false;
-  routes.use(["/login", "/logout", "/settings", "/years"], (req, res, next) => {
-    if (req.method === "GET" || req.method === "HEAD") return next();
-    if (!access) return unavailable(res);
-    // Exact origin and a non-simple request. No CORS opt-in, even for subdomains.
-    if (
-      req.get("origin") !== access.origin ||
-      req.get("x-oscar") !== "1" ||
-      !req.is("application/json")
-    )
-      return reject(res, 403, "FORBIDDEN");
-    next();
-  });
+  routes.use(
+    ["/login", "/logout", "/settings", "/years", "/discipline"],
+    (req, res, next) => {
+      if (req.method === "GET" || req.method === "HEAD") return next();
+      if (!access) return unavailable(res);
+      // Exact origin and a non-simple request. No CORS opt-in, even for subdomains.
+      if (
+        req.get("origin") !== access.origin ||
+        req.get("x-oscar") !== "1" ||
+        !req.is("application/json")
+      )
+        return reject(res, 403, "FORBIDDEN");
+      next();
+    },
+  );
 
   routes.post("/login", async (req, res) => {
     if (!access || !store) return unavailable(res);
@@ -110,6 +116,26 @@ export function ownerRoutes(access?: OwnerAccess) {
     const current = key && store ? await store.workspace(key) : null;
     if (key && !current) res.clearCookie(name, options);
     res.json(current);
+  });
+
+  routes.post("/discipline", async (req, res) => {
+    const key = token(req);
+    if (!key || !access) return reject(res, 401, "AUTH_REQUIRED");
+    const parsed = disciplineRequest.safeParse(req.body);
+    if (!parsed.success) return invalid(res);
+    const result = await discipline(
+      access.database,
+      key,
+      parsed.data,
+      access.clock,
+    );
+    if (typeof result === "string")
+      return reject(
+        res,
+        result === "AUTH_REQUIRED" ? 401 : result === "INVALID" ? 400 : 409,
+        result,
+      );
+    res.json(result);
   });
 
   routes.put("/settings", save);
