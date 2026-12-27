@@ -11,7 +11,7 @@ export default defineConfig({
   },
   webServer: {
     command: "npm start",
-    env: { PORT: "4173", NODE_ENV: "production" },
+    env: { PORT: "4173", NODE_ENV: "production", DATABASE_URL: "" },
     url: baseURL + "/api/health",
     reuseExistingServer: false,
   },

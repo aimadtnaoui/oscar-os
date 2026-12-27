@@ -1,6 +1,7 @@
 import manifest from "./package.json" with { type: "json" };
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { runtimeDatabase } from "./server/src/database/database.js";
 import { createApi } from "./server/src/api.js";
 
 export default defineConfig({
@@ -11,7 +12,13 @@ export default defineConfig({
     {
       name: "oscar-dev-api",
       configureServer(server) {
-        server.middlewares.use("/api", createApi());
+        const database = runtimeDatabase();
+        server.middlewares.use("/api", createApi(database.ready));
+        server.httpServer?.once("close", () => {
+          void database
+            .close()
+            .catch(() => console.error("Database shutdown failed"));
+        });
       },
     },
   ],

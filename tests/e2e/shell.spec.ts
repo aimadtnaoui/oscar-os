@@ -88,3 +88,13 @@ test("recovers from loss of connectivity on the next network event", async ({
   await context.setOffline(false);
   await expect(page.getByRole("button", { name: "النظام متصل" })).toBeVisible();
 });
+
+test("production shell remains live without database configuration", async ({
+  request,
+}) => {
+  const ready = await request.get("/api/ready");
+  expect(ready.status()).toBe(503);
+  expect(await ready.json()).toEqual({ status: "unavailable" });
+  expect((await request.get("/api/health")).status()).toBe(200);
+  expect((await request.get("/")).status()).toBe(200);
+});
