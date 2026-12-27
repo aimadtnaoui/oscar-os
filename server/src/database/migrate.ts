@@ -8,12 +8,13 @@ async function main() {
   }
   const apply = args[0] === "--apply";
   const database = configuredDatabase();
+  let count: number;
   try {
-    const count = await runMigrations(database, "database/migrations", apply);
-    console.log(`${apply ? "Applied" : "Pending"} migrations: ${count}`);
+    count = await runMigrations(database, "database/migrations", apply);
   } finally {
     await database.close();
   }
+  console.log(`${apply ? "Applied" : "Pending"} migrations: ${count}`);
 }
 
 main().catch(() => {

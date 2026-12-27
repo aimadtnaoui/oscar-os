@@ -1,3 +1,4 @@
+import { ownerAccess } from "./owner/routes.js";
 import { accessSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
@@ -10,14 +11,14 @@ const clientDir = fileURLToPath(new URL("../../client/", import.meta.url));
 accessSync(join(clientDir, "index.html"));
 
 const database = runtimeDatabase();
-const server = createApp(clientDir, database.ready).listen(
-  port,
-  "0.0.0.0",
-  (error) => {
-    if (error) throw error;
-    console.log(`OSCAR OS listening on port ${port}`);
-  },
-);
+const server = createApp(
+  clientDir,
+  database.ready,
+  ownerAccess(database),
+).listen(port, "0.0.0.0", (error) => {
+  if (error) throw error;
+  console.log(`OSCAR OS listening on port ${port}`);
+});
 
 function shutdown() {
   server.close(() => {

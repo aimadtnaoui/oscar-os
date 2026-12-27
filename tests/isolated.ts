@@ -1,0 +1,102 @@
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
+import { createDatabase } from "../server/src/database/database.js";
+
+// Never consume DATABASE_URL. All test data lives on a fresh tmpfs volume.
+export const engines = [
+  {
+    version: "8.4",
+    image:
+      "mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea",
+  },
+  {
+    version: "10.11",
+    image:
+      "mariadb:10.11@sha256:c337adf7a93246ddfda55015e45c8c7a0c7cb04674e4fcde7f8c471dd4f1cf71",
+  },
+  {
+    version: "11.4",
+    image:
+      "mariadb:11.4@sha256:a106fece95d9c406df814614fb6c7922df0687a04b38810c794223e12758eca0",
+  },
+];
+
+export async function isolatedDatabase(image: string) {
+  const maria = image.startsWith("mariadb:");
+  let serverKey: string | undefined;
+  const password = randomBytes(24).toString("hex");
+  const container = execFileSync(
+    "docker",
+    [
+      "run",
+      "--rm",
+      "-d",
+      "--tmpfs",
+      "/var/lib/mysql:rw",
+      "-p",
+      "127.0.0.1::3306",
+      "-e",
+      "MYSQL_DATABASE=oscar_test",
+      "-e",
+      "MYSQL_USER=oscar_test",
+      "-e",
+      "MYSQL_PASSWORD",
+      "-e",
+      "MYSQL_ROOT_PASSWORD",
+      image,
+    ],
+    {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        MYSQL_PASSWORD: password,
+        MYSQL_ROOT_PASSWORD: randomBytes(24).toString("hex"),
+      },
+    },
+  ).trim();
+  try {
+    const address = execFileSync("docker", ["port", container, "3306/tcp"], {
+      encoding: "utf8",
+    }).trim();
+    if (!/^127\.0\.0\.1:\d+$/.test(address))
+      throw new Error("Expected loopback test server");
+    const url = `mysql://oscar_test:${password}@${address}/oscar_test`;
+    // Obtain the disposable server's public key over the local Docker control channel.
+    if (!maria)
+      serverKey = execFileSync(
+        "docker",
+        [
+          "exec",
+          container,
+          "sh",
+          "-c",
+          "until test -s /var/lib/mysql/public_key.pem; do sleep 1; done; cat /var/lib/mysql/public_key.pem",
+        ],
+        { encoding: "utf8", timeout: 60_000 },
+      );
+    const db = createDatabase(url, serverKey);
+    const deadline = Date.now() + 90_000;
+    while (!(await db.ready())) {
+      if (Date.now() >= deadline)
+        throw new Error("Isolated database did not become ready");
+      await sleep(500);
+    }
+
+    return {
+      db,
+      url,
+      serverKey,
+      async close() {
+        try {
+          await db.close();
+        } finally {
+          execFileSync("docker", ["stop", container]);
+        }
+      },
+    };
+  } catch (error) {
+    execFileSync("docker", ["stop", container]);
+    throw error;
+  }
+}

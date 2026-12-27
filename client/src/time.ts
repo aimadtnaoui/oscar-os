@@ -1,22 +1,17 @@
-const timeZone = "Africa/Casablanca";
-const clock = new Intl.DateTimeFormat("en-GB", {
-  timeZone,
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
-const calendar = new Intl.DateTimeFormat("ar-MA-u-ca-gregory-nu-latn", {
-  timeZone,
-  dateStyle: "full",
-});
-
-export function localTime(now: Date) {
-  const time = clock.format(now);
-  const hour = Number(time.slice(0, 2));
-  return {
-    time,
-    date: calendar.format(now),
-    morning: hour >= 5 && hour < 12,
-    daytime: hour >= 6 && hour < 18,
-  };
+export function localTime(
+  now: Date,
+  timeZone = "Africa/Casablanca",
+  hourCycle: 12 | 24 = 24,
+) {
+  const time = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: hourCycle === 12 ? "h12" : "h23",
+  }).format(now);
+  const date = new Intl.DateTimeFormat("ar-MA-u-ca-gregory-nu-latn", {
+    timeZone,
+    dateStyle: "full",
+  }).format(now);
+  return { time, date };
 }

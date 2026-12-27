@@ -19,15 +19,23 @@ export function createDatabase(
     work: (connection: PoolConnection) => Promise<T>,
   ) {
     const connection = await pool.getConnection();
+    let result: T;
     try {
-      const result = await work(connection);
-      connection.release();
-      return result;
+      result = await work(connection);
     } catch (error) {
       // Never return an interrupted query or partial transaction to another request.
       connection.destroy();
       throw error;
     }
+    try {
+      // Finish COM_RESET_CONNECTION and statement cleanup before pool.end() can run.
+      await connection.reset();
+      connection.release();
+    } catch {
+      // A cleanup failure must not invite a retry of a committed operation.
+      connection.destroy();
+    }
+    return result;
   }
 
   // A transaction and all of its statements stay on one physical connection.

@@ -1,11 +1,12 @@
-import { execFileSync } from "node:child_process";
+import { engines, isolatedDatabase } from "./isolated";
+import { checkOwner } from "./owner-checks";
 import { channel } from "node:diagnostics_channel";
 import { once } from "node:events";
-import { randomBytes } from "node:crypto";
+
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
+
 import { eq } from "drizzle-orm";
 import { bigint, int, mysqlTable } from "drizzle-orm/mysql-core";
 import type { RowDataPacket } from "mysql2/promise";
@@ -17,25 +18,6 @@ import {
   readMigrations,
   runMigrations,
 } from "../server/src/database/migrations";
-
-// Never consume DATABASE_URL. All test data lives on a fresh tmpfs volume.
-const engines = [
-  {
-    version: "8.4",
-    image:
-      "mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea",
-  },
-  {
-    version: "10.11",
-    image:
-      "mariadb:10.11@sha256:c337adf7a93246ddfda55015e45c8c7a0c7cb04674e4fcde7f8c471dd4f1cf71",
-  },
-  {
-    version: "11.4",
-    image:
-      "mariadb:11.4@sha256:a106fece95d9c406df814614fb6c7922df0687a04b38810c794223e12758eca0",
-  },
-];
 
 const samples = mysqlTable("test_samples", {
   id: int().primaryKey(),
@@ -49,91 +31,63 @@ const schema = `CREATE TABLE test_samples (
 ) ENGINE=InnoDB`;
 describe.each(engines)("InnoDB $version", ({ version, image }) => {
   const maria = image.startsWith("mariadb:");
-  let container: string;
-  let url: string;
-  let serverKey: string | undefined;
+  let isolated: Awaited<ReturnType<typeof isolatedDatabase>>;
   let db: ReturnType<typeof createDatabase>;
   let directory: string;
 
   beforeAll(async () => {
-    const password = randomBytes(24).toString("hex");
-    container = execFileSync(
-      "docker",
-      [
-        "run",
-        "--rm",
-        "-d",
-        "--tmpfs",
-        "/var/lib/mysql:rw",
-        "-p",
-        "127.0.0.1::3306",
-        "-e",
-        "MYSQL_DATABASE=oscar_test",
-        "-e",
-        "MYSQL_USER=oscar_test",
-        "-e",
-        "MYSQL_PASSWORD",
-        "-e",
-        "MYSQL_ROOT_PASSWORD",
-        image,
-      ],
-      {
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          MYSQL_PASSWORD: password,
-          MYSQL_ROOT_PASSWORD: randomBytes(24).toString("hex"),
-        },
-      },
-    ).trim();
-    const address = execFileSync("docker", ["port", container, "3306/tcp"], {
-      encoding: "utf8",
-    }).trim();
-    if (!/^127\.0\.0\.1:\d+$/.test(address))
-      throw new Error("Expected loopback test server");
-    url = `mysql://oscar_test:${password}@${address}/oscar_test`;
-    // Obtain the disposable server's public key over the local Docker control channel.
-    if (!maria)
-      serverKey = execFileSync(
-        "docker",
-        [
-          "exec",
-          container,
-          "sh",
-          "-c",
-          "until test -s /var/lib/mysql/public_key.pem; do sleep 1; done; cat /var/lib/mysql/public_key.pem",
-        ],
-        { encoding: "utf8", timeout: 60_000 },
-      );
-    db = createDatabase(url, serverKey);
-    const deadline = Date.now() + 90_000;
-    while (!(await db.ready())) {
-      if (Date.now() >= deadline)
-        throw new Error("Isolated database did not become ready");
-      await sleep(500);
-    }
-
+    isolated = await isolatedDatabase(image);
+    db = isolated.db;
+    const migrations = await readMigrations("database/migrations");
+    expect(migrations).toHaveLength(4);
     directory = await mkdtemp(join(tmpdir(), "oscar-mysql-"));
-    await writeFile(join(directory, "0001_samples.sql"), schema);
+    for (const file of migrations)
+      await writeFile(join(directory, file.name), file.sql);
+    await writeFile(join(directory, "0005_samples.sql"), schema);
     await writeFile(
-      join(directory, "0002_links.sql"),
+      join(directory, "0006_links.sql"),
       `CREATE TABLE test_links (
     sample_id INT NOT NULL, FOREIGN KEY (sample_id) REFERENCES test_samples(id)
   ) ENGINE=InnoDB`,
     );
-    expect(await runMigrations(db, directory)).toBe(2);
+    expect(await runMigrations(db, directory)).toBe(6);
     await db.withSession(async (_, connection) => {
       const [tables] = await connection.query("SHOW TABLES");
       expect(tables).toEqual([]);
     });
-    expect(await runMigrations(db, directory, true)).toBe(2);
+    // Same lifecycle as db:migrate -- --apply, including immediate pool shutdown.
+    const cli = createDatabase(isolated.url, isolated.serverKey);
+    try {
+      expect(await runMigrations(cli, directory, true)).toBe(6);
+    } finally {
+      await cli.close();
+    }
   });
 
   afterAll(async () => {
+    await isolated?.close();
+  });
+
+  it("protects owner sessions and persists concurrent workspace changes", async () => {
+    await checkOwner(isolated);
+  }, 30000);
+
+  it("clears session state before reusing a pooled connection", async () => {
+    const pool = createDatabase(isolated.url, isolated.serverKey);
     try {
-      await db?.close();
+      const id = await pool.withSession(async (_, connection) => {
+        await connection.execute("SET @private_value = ?", [7]);
+        return connection.threadId;
+      });
+      await pool.withSession(async (_, connection) => {
+        expect(connection.threadId).toBe(id);
+        const [rows] = await connection.execute(
+          "SELECT @private_value AS previous_value",
+        );
+        expect(rows).toEqual([{ previous_value: null }]);
+      });
     } finally {
-      if (container) execFileSync("docker", ["stop", container]);
+      await pool.close();
     }
   });
 
@@ -193,7 +147,7 @@ describe.each(engines)("InnoDB $version", ({ version, image }) => {
       "9007199254740993",
       "9223372036854775807",
     ];
-    const writer = createDatabase(url, serverKey);
+    const writer = createDatabase(isolated.url, isolated.serverKey);
     try {
       await writer.withSession((orm) =>
         orm.transaction(async (tx) => {
@@ -209,7 +163,7 @@ describe.each(engines)("InnoDB $version", ({ version, image }) => {
     } finally {
       await writer.close();
     }
-    const reader = createDatabase(url, serverKey);
+    const reader = createDatabase(isolated.url, isolated.serverKey);
     try {
       expect(await runMigrations(reader, directory, true)).toBe(0);
       await reader.withSession(async (orm, connection) => {
@@ -314,7 +268,7 @@ describe.each(engines)("InnoDB $version", ({ version, image }) => {
   });
 
   it("blocks a retry when DDL committed but the journal was not finalized", async () => {
-    const name = "0003_interrupted.sql";
+    const name = "0007_interrupted.sql";
     const sql =
       "CREATE TABLE test_interrupted (id INT PRIMARY KEY) ENGINE=InnoDB";
     await writeFile(join(directory, name), sql);

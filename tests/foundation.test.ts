@@ -1,3 +1,4 @@
+import { yearPosition } from "../client/src/calendar";
 import { describe, expect, it } from "vitest";
 import { readPort } from "../server/src/config";
 import { centimes } from "../server/src/centimes";
@@ -73,4 +74,20 @@ describe("Casablanca calendar", () => {
       /29.*2028/,
     );
   });
+});
+
+it("uses local civil days and leap years regardless of device offset", () => {
+  const instant = new Date("2028-02-29T23:05:00Z");
+  expect(yearPosition(instant, "Africa/Casablanca", 2027).elapsed).toBe(365);
+  expect(yearPosition(instant, "UTC", 2028)).toEqual({
+    days: 366,
+    elapsed: 59,
+    currentMonth: 1,
+  });
+  expect(yearPosition(instant, "Asia/Tokyo", 2028)).toEqual({
+    days: 366,
+    elapsed: 60,
+    currentMonth: 2,
+  });
+  expect(yearPosition(instant, "UTC", 2029).elapsed).toBe(0);
 });
