@@ -7,6 +7,7 @@ import { errorHandler } from "../server/src/api";
 import { createApp } from "../server/src/app";
 import { healthSchema } from "../shared/health";
 
+const readiness = vi.fn(async () => false);
 let server: Server;
 let origin: string;
 beforeAll(async () => {
@@ -16,7 +17,7 @@ beforeAll(async () => {
     throw new Error("sensitive details");
   });
   harness.use(errorHandler);
-  harness.use(createApp(resolve("client/public")));
+  harness.use(createApp(resolve("client/public"), readiness));
   server = harness.listen(0, "127.0.0.1");
   await once(server, "listening");
   const address = server.address();
@@ -89,4 +90,19 @@ it("keeps unexpected async failures private", async () => {
   } finally {
     log.mockRestore();
   }
+});
+
+it("reports readiness independently of liveness without leaking driver failures", async () => {
+  readiness.mockRejectedValueOnce(new Error("private SQL details"));
+  for (const code of [503, 503, 200]) {
+    if (code === 200) readiness.mockResolvedValueOnce(true);
+    const result = await fetch(origin + "/api/ready");
+    expect(result.status).toBe(code);
+    expect(result.headers.get("cache-control")).toBe("no-store");
+    expect(await result.json()).toEqual({
+      status: code === 200 ? "ok" : "unavailable",
+    });
+    expect((await fetch(origin + "/api/health")).status).toBe(200);
+  }
+  expect(readiness).toHaveBeenCalledTimes(3);
 });

@@ -22,7 +22,9 @@ export const errorHandler: ErrorRequestHandler = (
   res.status(500).json({ error: { code: "INTERNAL_ERROR" } });
 };
 
-export function createApi() {
+export type ReadinessCheck = () => Promise<boolean>;
+
+export function createApi(ready: ReadinessCheck) {
   const api = express();
   api.disable("x-powered-by");
   api.use((_req, res, next) => {
@@ -32,6 +34,18 @@ export function createApi() {
   api.use(express.json({ limit: "32kb" }));
   api.get("/health", (_req, res) => {
     res.json({ status: "ok" } satisfies Health);
+  });
+
+  api.get("/ready", async (_req, res) => {
+    try {
+      if (await ready()) {
+        res.json({ status: "ok" } satisfies Health);
+        return;
+      }
+    } catch {
+      // Do not expose connection details, query text or database names.
+    }
+    res.status(503).json({ status: "unavailable" });
   });
 
   // Future personal modules must be mounted behind owner session checks here.

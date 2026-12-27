@@ -1,8 +1,8 @@
 import express from "express";
 import helmet from "helmet";
-import { createApi, errorHandler } from "./api.js";
+import { createApi, errorHandler, type ReadinessCheck } from "./api.js";
 
-export function createApp(clientDir: string) {
+export function createApp(clientDir: string, ready: ReadinessCheck) {
   const app = express();
   app.set("env", "production");
   app.use(
@@ -18,7 +18,7 @@ export function createApp(clientDir: string) {
       },
     }),
   );
-  app.use("/api", createApi());
+  app.use("/api", createApi(ready));
   app.use(express.static(clientDir));
   app.use((_req, res) => res.sendStatus(404));
   app.use(errorHandler);
