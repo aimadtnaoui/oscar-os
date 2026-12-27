@@ -1,0 +1,92 @@
+import { once } from "node:events";
+import { type Server } from "node:http";
+import { resolve } from "node:path";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import express from "express";
+import { errorHandler } from "../server/src/api";
+import { createApp } from "../server/src/app";
+import { healthSchema } from "../shared/health";
+
+let server: Server;
+let origin: string;
+beforeAll(async () => {
+  const harness = express();
+  harness.disable("x-powered-by");
+  harness.get("/failure", async () => {
+    throw new Error("sensitive details");
+  });
+  harness.use(errorHandler);
+  harness.use(createApp(resolve("client/public")));
+  server = harness.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string")
+    throw new Error("Missing test port");
+  origin = `http://127.0.0.1:${address.port}`;
+});
+
+afterAll(async () => {
+  await server[Symbol.asyncDispose]();
+});
+
+it("serves only the public health contract without caching or server details", async () => {
+  const response = await fetch(origin + "/api/health");
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(response.headers.has("x-powered-by")).toBe(false);
+  const directives = response.headers
+    .get("content-security-policy")
+    ?.split(/;\s*/);
+  expect(directives).toEqual(
+    expect.arrayContaining([
+      "base-uri 'none'",
+      "frame-ancestors 'none'",
+      "font-src 'self'",
+      "script-src 'self'",
+      "style-src 'self'",
+    ]),
+  );
+  expect(healthSchema.parse(await response.json())).toEqual({ status: "ok" });
+});
+
+it.each([
+  ["/api", "GET"],
+  ["/api/unknown", "GET"],
+  ["/api/health", "POST"],
+])("%s %s fails closed with a JSON 404", async (path, method) => {
+  const response = await fetch(origin + path, { method });
+  expect(response.status).toBe(404);
+  expect(await response.json()).toEqual({ error: { code: "NOT_FOUND" } });
+});
+
+it.each([
+  [400, '{"test":'],
+  [413, JSON.stringify({ test: "a".repeat(33 * 1024) })],
+] as const)(
+  "returns a sanitized %i for malformed or oversized input",
+  async (status, body) => {
+    const response = await fetch(origin + "/api/health", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+    expect(response.status).toBe(status);
+    expect(await response.json()).toEqual({
+      error: { code: "INVALID_REQUEST" },
+    });
+  },
+);
+
+it("keeps unexpected async failures private", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const response = await fetch(origin + "/failure");
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({
+      error: { code: "INTERNAL_ERROR" },
+    });
+    expect(log).toHaveBeenCalledWith("Unhandled request failure");
+  } finally {
+    log.mockRestore();
+  }
+});

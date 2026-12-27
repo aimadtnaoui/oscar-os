@@ -1,0 +1,43 @@
+import express, { type ErrorRequestHandler } from "express";
+import type { Health } from "../../shared/health.js";
+
+export const errorHandler: ErrorRequestHandler = (
+  error: unknown,
+  _req,
+  res,
+  next,
+) => {
+  if (res.headersSent) {
+    next(error);
+    return;
+  }
+
+  const status =
+    error instanceof Error && "status" in error ? error.status : 500;
+  if (status === 400 || status === 413 || status === 415) {
+    res.status(status).json({ error: { code: "INVALID_REQUEST" } });
+    return;
+  }
+  console.error("Unhandled request failure");
+  res.status(500).json({ error: { code: "INTERNAL_ERROR" } });
+};
+
+export function createApi() {
+  const api = express();
+  api.disable("x-powered-by");
+  api.use((_req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next();
+  });
+  api.use(express.json({ limit: "32kb" }));
+  api.get("/health", (_req, res) => {
+    res.json({ status: "ok" } satisfies Health);
+  });
+
+  // Future personal modules must be mounted behind owner session checks here.
+  api.use((_req, res) => {
+    res.status(404).json({ error: { code: "NOT_FOUND" } });
+  });
+  api.use(errorHandler);
+  return api;
+}
