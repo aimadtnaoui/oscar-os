@@ -57,7 +57,7 @@ export function databaseOptions(value: string | undefined): PoolOptions {
       idleTimeout: 60_000,
       waitForConnections: false,
       connectTimeout: 3000,
-      resetOnRelease: true,
+      resetOnRelease: false, // withConnection awaits reset before releasing.
     };
   } catch {
     // URL parser errors may carry the original URL in their input or cause.

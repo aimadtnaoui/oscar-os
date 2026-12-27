@@ -17,10 +17,15 @@ for (const [width, height] of [
     await page.goto("/");
     await expect(page.locator('html[lang="ar"][dir="rtl"]')).toHaveCount(1);
     await expect(
-      page.getByRole("heading", { name: "صباح الخير" }),
+      page.getByRole("heading", { name: "تسجيل الدخول" }),
     ).toBeVisible();
     await expect(page.locator("time")).toHaveText(/^\d{2}:30$/);
-    await expect(page.getByText(/2027/)).toBeVisible();
+    if (width > 880) await expect(page.getByText(/2027/)).toBeVisible();
+    const field = page.getByLabel("كلمة المرور", { exact: true });
+    await expect(field).toHaveAttribute("type", "password");
+    await page.getByRole("button", { name: "إظهار كلمة المرور" }).click();
+    await expect(field).toHaveAttribute("type", "text");
+    await expect(page.getByRole("navigation")).toHaveCount(0);
     await page.evaluate(() => document.fonts.ready);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),

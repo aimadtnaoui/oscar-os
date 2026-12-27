@@ -1,56 +1,90 @@
-import { useEffect, useState } from "react";
-import { CalendarDays, MoonStar, Sun } from "lucide-react";
-import { SystemStatus } from "./SystemStatus";
-import { localTime } from "./time";
+import { Brand } from "./Brand";
 import { Dial } from "./Dial";
+import { useState } from "react";
+import { ArrowLeft, Eye, EyeOff, LockKeyhole } from "lucide-react";
+import { SystemStatus } from "./SystemStatus";
 import { Landscape } from "./Landscape";
+import { useAccess, type Access } from "./access";
+import { Shell } from "./Shell";
 
 declare const __APP_VERSION__: string;
 
-function Today() {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-  const { time, date, morning, daytime } = localTime(now);
-  const Icon = daytime ? Sun : MoonStar;
-
+function Login({ access }: { access: Access }) {
+  const [visible, setVisible] = useState(false);
   return (
-    <main>
-      <section className="greeting">
-        <div className="eyebrow">مساحتك الشخصية</div>
-        <h1>
-          {morning ? "صباح الخير" : "مساء الخير"}{" "}
-          <Icon strokeWidth={1.25} aria-hidden />
-        </h1>
-        <p className="date">
-          <CalendarDays size={22} strokeWidth={1.5} aria-hidden />
-          {date}
-        </p>
+    <main className="entry">
+      <section className="panel">
+        <Brand />
+        <form
+          method="post"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const value = String(new FormData(form).get("password"));
+            setVisible(false);
+            form.reset();
+            void access.login(value);
+          }}
+        >
+          <div className="eyebrow">
+            <span />
+            وصول خاص
+          </div>
+          <h1>تسجيل الدخول</h1>
+          <label htmlFor="password">كلمة المرور</label>
+          <div className="field">
+            <LockKeyhole aria-hidden size={19} />
+            <input
+              id="password"
+              dir="auto"
+              type={visible ? "text" : "password"}
+              placeholder="أدخل كلمة المرور"
+              name="password"
+              autoComplete="current-password"
+              required
+              maxLength={256}
+              disabled={access.busy || access.loading}
+            />
+            <button
+              type="button"
+              className="eye"
+              aria-label={visible ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
+              aria-pressed={visible}
+              onClick={() => setVisible(!visible)}
+            >
+              {visible ? <EyeOff size={20} /> : <Eye size={20} />}
+            </button>
+          </div>
+          <button
+            className="primary"
+            type="submit"
+            disabled={access.busy || access.loading}
+          >
+            {access.busy ? "جارٍ الدخول…" : "دخول"}{" "}
+            <ArrowLeft size={21} aria-hidden />
+          </button>
+          <div className="login-error" role="alert">
+            {access.error}
+          </div>
+        </form>
+        <footer>
+          <SystemStatus />
+          <span dir="ltr">V {__APP_VERSION__}</span>
+        </footer>
       </section>
-      <Dial time={time} seconds={now.getUTCSeconds()} />
+      <div className="scene">
+        <Landscape />
+        <Dial />
+      </div>
     </main>
   );
 }
 
 export function App() {
-  return (
-    <div className="shell">
-      <Landscape />
-      <header>
-        <div className="brand" dir="ltr">
-          <span>
-            OSCAR <b>OS</b>
-          </span>
-          <img src="/mark.svg" alt="" width="46" height="46" />
-        </div>
-        <SystemStatus />
-      </header>
-      <Today />
-      <footer dir="ltr">
-        OSCAR OS <span /> V{__APP_VERSION__}
-      </footer>
-    </div>
+  const access = useAccess();
+  return access.data ? (
+    <Shell access={access} data={access.data} />
+  ) : (
+    <Login access={access} />
   );
 }

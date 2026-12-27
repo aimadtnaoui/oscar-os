@@ -1,3 +1,4 @@
+import { ownerRoutes, type OwnerAccess } from "./owner/routes.js";
 import express, { type ErrorRequestHandler } from "express";
 import type { Health } from "../../shared/health.js";
 
@@ -24,14 +25,14 @@ export const errorHandler: ErrorRequestHandler = (
 
 export type ReadinessCheck = () => Promise<boolean>;
 
-export function createApi(ready: ReadinessCheck) {
+export function createApi(ready: ReadinessCheck, access?: OwnerAccess) {
   const api = express();
   api.disable("x-powered-by");
   api.use((_req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();
   });
-  api.use(express.json({ limit: "32kb" }));
+  api.use(express.json({ limit: "4kb", inflate: false }));
   api.get("/health", (_req, res) => {
     res.json({ status: "ok" } satisfies Health);
   });
@@ -48,7 +49,7 @@ export function createApi(ready: ReadinessCheck) {
     res.status(503).json({ status: "unavailable" });
   });
 
-  // Future personal modules must be mounted behind owner session checks here.
+  api.use(ownerRoutes(access));
   api.use((_req, res) => {
     res.status(404).json({ error: { code: "NOT_FOUND" } });
   });

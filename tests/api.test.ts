@@ -106,3 +106,21 @@ it("reports readiness independently of liveness without leaking driver failures"
   }
   expect(readiness).toHaveBeenCalledTimes(3);
 });
+
+it("does not expose a workspace or grant a session without owner configuration", async () => {
+  const session = await fetch(origin + "/api/session");
+  expect(session.headers.get("cache-control")).toBe("no-store");
+  expect(await session.json()).toBeNull();
+  const response = await fetch(origin + "/api/login", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-oscar": "1",
+      origin: "https://oscaros.store",
+    },
+    body: JSON.stringify({ password: "invalid" }),
+  });
+  expect(response.status).toBe(503);
+  expect(response.headers.has("set-cookie")).toBe(false);
+  expect(await response.json()).toEqual({ error: { code: "UNAVAILABLE" } });
+});

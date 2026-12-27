@@ -1,3 +1,4 @@
+import { ownerAccess } from "./server/src/owner/routes.js";
 import manifest from "./package.json" with { type: "json" };
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
@@ -13,7 +14,13 @@ export default defineConfig({
       name: "oscar-dev-api",
       configureServer(server) {
         const database = runtimeDatabase();
-        server.middlewares.use("/api", createApi(database.ready));
+        server.middlewares.use(
+          "/api",
+          createApi(
+            database.ready,
+            ownerAccess(database, "http://localhost:5173"),
+          ),
+        );
         server.httpServer?.once("close", () => {
           void database
             .close()
@@ -23,5 +30,5 @@ export default defineConfig({
     },
   ],
   server: { port: 5173, strictPort: true },
-  build: { outDir: "../dist/client", emptyOutDir: true },
+  build: { assetsInlineLimit: 0, outDir: "../dist/client", emptyOutDir: true },
 });

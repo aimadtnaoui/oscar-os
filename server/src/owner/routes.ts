@@ -1,0 +1,131 @@
+import { createHmac, randomBytes } from "node:crypto";
+import { Router, type Request, type Response } from "express";
+import { z } from "zod";
+import { addYear, preferences } from "../../../shared/workspace.js";
+import type { createDatabase } from "../database/database.js";
+import { validHash, verifyPassword } from "./password.js";
+import { lifetime, ownerStore } from "./store.js";
+
+const login = z.strictObject({ password: z.string().min(1).max(256) });
+const zones = new Set([...Intl.supportedValuesOf("timeZone"), "UTC"]);
+const currencies = new Set(Intl.supportedValuesOf("currency"));
+const update = preferences.refine(
+  (p) => zones.has(p.timeZone) && currencies.has(p.currency),
+);
+
+export type OwnerAccess = {
+  database: ReturnType<typeof createDatabase>;
+  hash: string;
+  origin: string;
+};
+
+export function ownerAccess(
+  database:
+    ReturnType<typeof createDatabase> | { ready: () => Promise<boolean> },
+  origin = "https://oscaros.store",
+): OwnerAccess | undefined {
+  const hash = process.env.OWNER_PASSWORD_HASH;
+  if (!("withSession" in database) || !validHash(hash)) return undefined;
+  return { database, hash, origin };
+}
+
+function reject(res: Response, status: number, code: string) {
+  res.status(status).json({ error: { code } });
+}
+
+export function ownerRoutes(access?: OwnerAccess) {
+  const routes = Router();
+  const store = access && ownerStore(access.database);
+  const secure = access?.origin.startsWith("https://") ?? true;
+  const name = secure ? "__Host-oscar" : "oscar-local";
+  const options = {
+    path: "/",
+    secure,
+    httpOnly: true,
+    sameSite: "strict",
+  } as const;
+  // A password rotation also invalidates every existing session.
+  const digest = (hash: string, value: string) =>
+    createHmac("sha256", hash).update(value).digest("hex");
+  function token(req: Request) {
+    const found = req.headers.cookie
+      ?.split(";")
+      .map((c) => c.trim())
+      .find((c) => c.startsWith(name + "="))
+      ?.slice(name.length + 1);
+    return access && found && /^[\w-]{43}$/.test(found)
+      ? digest(access.hash, found)
+      : undefined;
+  }
+
+  const unavailable = (res: Response) => reject(res, 503, "UNAVAILABLE");
+  const invalid = (res: Response) => reject(res, 400, "INVALID_REQUEST");
+  let busy = false;
+  routes.use(["/login", "/logout", "/settings", "/years"], (req, res, next) => {
+    if (req.method === "GET" || req.method === "HEAD") return next();
+    if (!access) return unavailable(res);
+    // Exact origin and a non-simple request. No CORS opt-in, even for subdomains.
+    if (
+      req.get("origin") !== access.origin ||
+      req.get("x-oscar") !== "1" ||
+      !req.is("application/json")
+    )
+      return reject(res, 403, "FORBIDDEN");
+    next();
+  });
+
+  routes.post("/login", async (req, res) => {
+    if (!access || !store) return unavailable(res);
+    const parsed = login.safeParse(req.body);
+    if (!parsed.success) return invalid(res);
+    if (busy) {
+      res.set("Retry-After", "2");
+      return reject(res, 429, "BUSY");
+    }
+    busy = true;
+    try {
+      const retry = await store.reserveAttempt();
+      if (retry) {
+        res.set("Retry-After", String(retry));
+        return reject(res, 429, "RATE_LIMITED");
+      }
+      if (!(await verifyPassword(parsed.data.password, access.hash)))
+        return reject(res, 401, "INVALID_LOGIN");
+      const value = randomBytes(32).toString("base64url");
+      const result = await store.issue(digest(access.hash, value), token(req));
+      res.cookie(name, value, { ...options, maxAge: lifetime }).json(result);
+    } finally {
+      busy = false;
+    }
+  });
+
+  routes.post("/logout", async (req, res) => {
+    const key = token(req);
+    if (key && store) await store.revoke(key);
+    res.clearCookie(name, options).status(204).end();
+  });
+
+  routes.get("/session", async (req, res) => {
+    const key = token(req);
+    const current = key && store ? await store.workspace(key) : null;
+    if (key && !current) res.clearCookie(name, options);
+    res.json(current);
+  });
+
+  routes.put("/settings", save);
+  routes.post("/years", save);
+  async function save(req: Request, res: Response) {
+    const key = token(req);
+    if (!key || !store) return reject(res, 401, "AUTH_REQUIRED");
+    const change = (req.method === "PUT" ? update : addYear).safeParse(
+      req.body,
+    );
+    if (!change.success) return invalid(res);
+    const result = await store.workspace(key, change.data);
+    if (!result) return reject(res, 401, "AUTH_REQUIRED");
+    if (result === "conflict") return reject(res, 409, "STALE_SETTINGS");
+    if (result === "invalid") return invalid(res);
+    res.json(result);
+  }
+  return routes;
+}
