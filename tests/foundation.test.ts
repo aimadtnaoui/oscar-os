@@ -18,6 +18,14 @@ describe("PORT", () => {
 });
 
 describe("signed MAD centimes", () => {
+  it("round-trips signed BIGINT limits and rejects overflow after arithmetic", () => {
+    const min = centimes.parse("-9223372036854775808");
+    const max = centimes.parse("9223372036854775807");
+    expect([min, max]).toEqual([-(2n ** 63n), 2n ** 63n - 1n]);
+    expect(centimes.safeParse((max + 1n).toString()).success).toBe(false);
+    expect(centimes.safeParse((min - 1n).toString()).success).toBe(false);
+  });
+
   it("retains exact values past Number.MAX_SAFE_INTEGER", () => {
     const total = centimes.parse("9007199254740993") + centimes.parse("-1");
     expect(total).toBe(9007199254740992n);
@@ -53,6 +61,11 @@ describe("Casablanca calendar", () => {
   it("handles the Moroccan clock change without a fixed offset", () => {
     expect(localTime(new Date("2024-03-10T01:59:00Z")).time).toBe("02:59");
     expect(localTime(new Date("2024-03-10T02:00:00Z")).time).toBe("02:00");
+  });
+
+  it("skips the missing hour when Morocco resumes UTC+1", () => {
+    expect(localTime(new Date("2024-04-14T01:59:00Z")).time).toBe("01:59");
+    expect(localTime(new Date("2024-04-14T02:00:00Z")).time).toBe("03:00");
   });
 
   it("supports leap days in future years", () => {

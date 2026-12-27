@@ -34,8 +34,17 @@ it("serves only the public health contract without caching or server details", a
   expect(response.status).toBe(200);
   expect(response.headers.get("cache-control")).toBe("no-store");
   expect(response.headers.has("x-powered-by")).toBe(false);
-  expect(response.headers.get("content-security-policy")).toContain(
-    "frame-ancestors 'none'",
+  const directives = response.headers
+    .get("content-security-policy")
+    ?.split(/;\s*/);
+  expect(directives).toEqual(
+    expect.arrayContaining([
+      "base-uri 'none'",
+      "frame-ancestors 'none'",
+      "font-src 'self'",
+      "script-src 'self'",
+      "style-src 'self'",
+    ]),
   );
   expect(healthSchema.parse(await response.json())).toEqual({ status: "ok" });
 });

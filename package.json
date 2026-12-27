@@ -9,14 +9,14 @@
   },
   "scripts": {
     "dev": "vite",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.client.json && tsc -p tsconfig.server.json --noEmit",
     "lint": "eslint . --max-warnings=0",
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "build": "vite build && tsc -p tsconfig.server.json",
+    "build": "tsc -p tsconfig.client.json && tsc -p tsconfig.server.json && vite build",
     "start": "node --env-file-if-exists=.env dist/server/src/index.js",
-    "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build"
+    "check": "npm run format:check && npm run lint && tsc --noEmit && npm test && npm run build"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "6.0.0",

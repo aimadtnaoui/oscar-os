@@ -37,6 +37,18 @@ for (const [width, height] of [
   });
 }
 
+test.describe("Moroccan local time away from Morocco", () => {
+  test.use({ timezoneId: "America/Los_Angeles" });
+  test("displays the Casablanca day and year independently of the device zone", async ({
+    page,
+  }) => {
+    await page.clock.setFixedTime(new Date("2024-12-31T23:05:00Z"));
+    await page.goto("/");
+    await expect(page.locator("time")).toHaveText("00:05");
+    await expect(page.getByText(/2025/)).toBeVisible();
+  });
+});
+
 test("a malformed health response never reports success and retry uses the real API", async ({
   page,
 }) => {

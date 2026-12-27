@@ -9,6 +9,8 @@ export function createApp(clientDir: string) {
     helmet({
       contentSecurityPolicy: {
         directives: {
+          "base-uri": ["'none'"],
+          "font-src": ["'self'"],
           "style-src": ["'self'"],
           "frame-ancestors": ["'none'"],
           "upgrade-insecure-requests": null,

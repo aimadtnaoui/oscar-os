@@ -19,7 +19,7 @@ npm run dev
 | ------------------ | ------------------------------------------------------------------ |
 | `npm run check`    | تنسيق Prettier ثم ESLint وTypeScript وVitest وبناء الإنتاج         |
 | `npm test`         | اختبارات الوحدة وتكامل HTTP على منفذ محلي مؤقت                     |
-| `npm run build`    | بناء الواجهة إلى `dist/client` وترجمة الخادم إلى `dist/server`     |
+| `npm run build`    | فحص أنواع الواجهة والخادم وبناؤهما في `dist/client` و`dist/server` |
 | `npm run test:e2e` | تشغيل النسخة المبنية تلقائيًا على المنفذ 4173 واختبارها في Chromium |
 | `npm start`        | تشغيل ملفات البناء بعملية Node.js واحدة على المنفذ 3000 أو `PORT`  |
 
