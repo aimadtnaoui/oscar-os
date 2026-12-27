@@ -1,0 +1,613 @@
+.book,
+.discipline-overview,
+.log-dialog {
+  --rose: #dd9383;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.book button:disabled {
+  cursor: default;
+}
+.log-tools,
+.log-tools > div,
+.month-steps,
+.habit-line,
+.legend,
+.delete-confirm {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+}
+.log-tools {
+  border-top: 1px solid var(--line);
+  padding-block: 26px;
+}
+.log-tools > div {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.log-tools h2 {
+  font-size: 1.24rem;
+  font-weight: 500;
+}
+.new-habit,
+.back-today {
+  color: var(--gold);
+  font-weight: 500;
+  white-space: nowrap;
+  min-height: 42px;
+}
+.new-habit {
+  border: 1px solid #dfbc755c;
+  border-radius: 5px;
+  padding: 0 15px;
+  gap: 7px;
+}
+.new-habit:hover,
+.line-tool:hover,
+.month-steps button:hover,
+.week button:enabled:hover {
+  background: #dfbc7510;
+  color: var(--gold);
+}
+.book-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(226px, 31%);
+  gap: clamp(30px, 4vw, 75px);
+  align-items: start;
+}
+.stat-column {
+  grid-column: 2;
+  grid-row: 1;
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: clamp(24px, 3.5vw, 65px);
+}
+.gauge {
+  text-align: center;
+}
+.gauge h2 {
+  font-size: 1rem;
+  color: #d5cfc3;
+  font-weight: 500;
+}
+.completion {
+  position: relative;
+  width: min(95%, 224px);
+  margin: 20px auto 32px;
+  color: var(--gold);
+}
+.completion svg {
+  width: 100%;
+  display: block;
+}
+.completion circle + circle {
+  transition: stroke-dasharray 0.42s ease;
+}
+.completion div {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+}
+.completion bdi {
+  font-size: clamp(1.65rem, 2.6vw, 2.85rem);
+  letter-spacing: -0.045em;
+  line-height: 1.3;
+  color: var(--paper);
+  font-weight: 400;
+}
+.completion span {
+  font-size: 0.89rem;
+}
+.ratios {
+  display: grid;
+  gap: 22px;
+}
+.ratios > div {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 9px;
+  align-items: baseline;
+}
+.ratios span {
+  font-size: 0.95rem;
+  color: #d2cfc9;
+}
+.ratios bdi {
+  grid-column: 3;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.ratios small {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: start;
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+.ratios svg {
+  grid-column: 1/-1;
+  width: 100%;
+  height: 2px;
+  transform: scaleX(-1);
+  color: var(--gold);
+}
+.discipline-overview {
+  display: flex;
+  gap: 5%;
+  align-items: center;
+  margin-top: 42px;
+  padding-block: 30px;
+  border-top: 1px solid var(--line);
+}
+.discipline-overview a {
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--paper);
+  text-decoration: none;
+  font-size: 1.12rem;
+}
+.discipline-overview a:hover,
+.discipline-overview svg {
+  color: var(--gold);
+}
+.discipline-overview .ratios,
+.log-dialog .ratios {
+  display: flex;
+  flex: 1;
+  justify-content: space-between;
+  gap: 14px;
+}
+.discipline-overview .ratios > div,
+.log-dialog .ratios > div {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 4px;
+}
+.discipline-overview .ratios bdi,
+.log-dialog .ratios bdi {
+  font-size: 1.2rem;
+}
+.discipline-overview .ratios svg,
+.log-dialog .ratios svg {
+  margin-top: 6px;
+}
+.week {
+  display: grid;
+  grid-template-columns: 30px repeat(7, minmax(0, 1fr)) 30px;
+  padding: 6px 0 20px;
+  border-bottom: 1px solid var(--line);
+}
+.week button {
+  color: var(--muted);
+  min-height: 72px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  border-radius: 5px;
+}
+.week span {
+  font-size: 0.81rem;
+}
+.week b {
+  font-size: 1.16rem;
+  font-weight: 500;
+  color: var(--paper);
+}
+.week [aria-current] b:after {
+  content: "";
+  position: absolute;
+  background: var(--gold);
+  width: 4px;
+  height: 4px;
+  bottom: 5px;
+  left: calc(50% - 2px);
+  transform: rotate(45deg);
+}
+.week button[aria-pressed="true"] {
+  color: var(--gold);
+  background: #dfbc7514;
+  box-shadow: inset 0 0 0 1px #dfbc754a;
+}
+.week [aria-pressed="true"] b {
+  color: inherit;
+}
+.day-entries > p {
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+.habit-line {
+  gap: 2px;
+  border-bottom: 1px solid var(--line);
+  padding-block: 7px;
+}
+.mark {
+  text-align: right;
+  justify-content: flex-start;
+  min-height: 62px;
+  flex: 1;
+  gap: 17px;
+  font-size: 1.1rem;
+  font-weight: 500;
+  padding-inline: 6px 12px;
+}
+.mark-box {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border: 1.5px solid #918e82;
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  transition:
+    background var(--ease),
+    border-color var(--ease);
+}
+.mark:enabled:hover .mark-box {
+  border-color: var(--gold);
+}
+[data-state="done"] .mark-box {
+  color: var(--black);
+  background: var(--gold);
+  border-color: var(--gold);
+}
+.mark-box svg {
+  stroke-width: 2.4;
+  animation: arrive 0.24s ease;
+}
+.mark small {
+  font-size: 0.76rem;
+  display: block;
+  color: var(--muted);
+}
+[data-state="off"] .mark-box {
+  border-style: dashed;
+}
+[data-state="missed"] .mark-box {
+  border-color: var(--rose);
+}
+[data-state="missed"] small {
+  color: var(--rose);
+}
+.line-tool {
+  color: #aaa99f;
+  width: 44px;
+  height: 44px;
+  border-radius: 4px;
+  flex: none;
+}
+.log-message {
+  font-size: 0.88rem;
+  color: var(--gold);
+  padding-top: 12px;
+  min-height: 34px;
+}
+.log-message [role="alert"] {
+  color: #ffb09e;
+}
+.log-message button {
+  text-decoration: underline;
+}
+.log-dialog {
+  width: min(94vw, 470px);
+  padding: 26px 26px 12px;
+  max-height: 92dvh;
+}
+.log-dialog .close {
+  flex: none;
+}
+.log-dialog h2 {
+  font-size: 1.1rem;
+}
+.log-dialog input {
+  border: 1px solid #ffffff40;
+  border-radius: 5px;
+  padding: 10px;
+  width: 100%;
+  height: 48px;
+  margin-block: 8px 18px;
+  background: #111;
+}
+.log-dialog input:focus {
+  border-color: var(--gold);
+}
+.log-dialog form {
+  padding-top: 20px;
+}
+.log-dialog fieldset {
+  border: none;
+  margin: 0 0 15px;
+  padding: 0;
+}
+.log-dialog legend {
+  margin-bottom: 10px;
+}
+.log-dialog fieldset div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.log-dialog fieldset button {
+  font-size: 0.89rem;
+  min-height: 41px;
+  border-radius: 4px;
+  flex: 1 1 21%;
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+.log-dialog button[aria-pressed="true"] {
+  color: var(--gold);
+  border-color: #dfbc7559;
+  background: #dfbc7510;
+}
+.remove-habit,
+.danger {
+  color: var(--rose);
+  min-height: 42px;
+}
+.remove-habit {
+  margin: 12px auto 0;
+  display: flex;
+}
+.danger {
+  padding-inline: 18px;
+  background: #ef9b8614;
+  border: 1px solid #ef9b8650;
+  border-radius: 5px;
+}
+.month-steps {
+  margin: 14px 0;
+}
+.month-steps button {
+  width: 42px;
+  height: 42px;
+}
+.month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 5px;
+  text-align: center;
+}
+.month-grid span {
+  font-size: 0.8rem;
+  color: var(--muted);
+  padding-bottom: 5px;
+}
+.month-grid button {
+  height: 42px;
+  border-radius: 4px;
+  font-size: 0.93rem;
+  font-weight: 550;
+  color: #9f9e99;
+}
+.month-grid [aria-current] {
+  outline: 1px solid var(--gold);
+  outline-offset: 1px;
+  color: var(--paper);
+}
+.month-grid button[aria-pressed="true"] {
+  background: #dfbc7529;
+}
+.month-grid [data-state="missed"] {
+  background: #ff9b8812;
+  color: var(--rose);
+}
+.month-grid button:enabled:hover {
+  box-shadow: inset 0 0 0 1px var(--gold);
+}
+.month-grid [data-state="off"],
+.month-grid [data-state="outside"] {
+  text-decoration: line-through;
+}
+.legend {
+  justify-content: center;
+  gap: 18px;
+  margin-block: 22px 9px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.legend span:first-child {
+  color: var(--gold);
+}
+.legend span:nth-child(2) {
+  color: var(--rose);
+}
+.log-dialog .legend + p {
+  justify-content: center;
+  font-size: 0.85rem;
+}
+@media (max-width: 1080px) {
+  .book-layout {
+    gap: 28px;
+  }
+  .stat-column {
+    padding-inline-start: 22px;
+  }
+  .week {
+    grid-template-columns: 24px repeat(7, minmax(0, 1fr)) 24px;
+  }
+  .week span {
+    font-size: 0.72rem;
+  }
+  .mark {
+    font-size: 1rem;
+    gap: 12px;
+    padding-inline: 1px 6px;
+  }
+  .line-tool {
+    width: 40px;
+  }
+  .ratios > div {
+    gap: 6px;
+  }
+}
+@media (max-width: 760px), (min-width: 881px) and (max-width: 970px) {
+  .book-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .stat-column {
+    display: flex;
+    align-items: center;
+    gap: 7%;
+    padding: 0 0 20px;
+    border-inline-start: 0;
+    border-bottom: 1px solid var(--line);
+    width: 100%;
+  }
+  .gauge {
+    width: min(36%, 162px);
+  }
+  .gauge h2 {
+    display: none;
+  }
+  .completion {
+    margin: 0;
+    width: 100%;
+  }
+  .completion bdi {
+    font-size: clamp(1.3rem, 5.6vw, 1.8rem);
+  }
+  .completion span {
+    font-size: 0.72rem;
+  }
+  .stat-column .ratios {
+    flex: 1;
+    gap: 10px;
+  }
+  .stat-column .ratios span,
+  .stat-column .ratios bdi {
+    font-size: 0.83rem;
+  }
+  .stat-column .ratios small {
+    font-size: 0.68rem;
+  }
+  .stat-column .ratios > div {
+    gap: 4px 6px;
+  }
+  .day-entries {
+    width: 100%;
+  }
+  .log-tools {
+    padding-block: 14px 20px;
+  }
+  .log-tools h2 {
+    font-size: 1.04rem;
+  }
+  .log-tools > div {
+    gap: 6px;
+  }
+  .new-habit {
+    padding: 0 10px;
+    gap: 4px;
+    font-size: 0.88rem;
+    min-height: 38px;
+  }
+  .back-today {
+    min-height: 28px;
+    font-size: 0.8rem;
+  }
+  .week {
+    padding-bottom: 13px;
+  }
+  .week button {
+    min-height: 59px;
+    gap: 3px;
+  }
+  .week span {
+    font-size: clamp(0.64rem, 2.6vw, 0.82rem);
+  }
+  .week b {
+    font-size: 1rem;
+  }
+  .habit-line {
+    padding-block: 3px;
+  }
+  .mark {
+    min-height: 54px;
+    font-size: 0.97rem;
+    line-height: 1.5;
+  }
+  .mark-box {
+    width: 22px;
+    height: 22px;
+  }
+  .discipline-overview {
+    display: block;
+    padding-block: 18px;
+    margin-top: 26px;
+  }
+  .discipline-overview a {
+    margin-bottom: 14px;
+  }
+  .discipline-overview .ratios bdi {
+    font-size: 1rem;
+  }
+}
+@media (max-width: 500px) {
+  .content:has(.book) {
+    padding-top: 22px;
+  }
+  .content:has(.book) > .feedback {
+    min-height: 16px;
+  }
+  .log-dialog {
+    padding: 16px 14px 8px;
+  }
+  .month-grid {
+    gap: 3px;
+  }
+  .month-grid span {
+    font-size: 0.68rem;
+  }
+  .month-grid button {
+    height: 38px;
+  }
+}
+@media (max-width: 365px) {
+  .stat-column {
+    gap: 4%;
+  }
+  .stat-column .ratios small {
+    display: none;
+  }
+  .week {
+    grid-template-columns: 20px repeat(7, minmax(0, 1fr)) 20px;
+  }
+  .week span {
+    font-size: 0.59rem;
+  }
+  .log-tools h2 {
+    font-size: 0.91rem;
+  }
+  .mark {
+    font-size: 0.91rem;
+    gap: 9px;
+  }
+  .log-dialog fieldset button {
+    flex-basis: 27%;
+  }
+}
+.day-entries > .log-message:not(:empty) {
+  position: sticky;
+  bottom: 12px;
+  background: var(--black);
+  padding: 9px 0;
+}
+.month-grid [data-focus="true"]:not([aria-current]) {
+  box-shadow: inset 0 -2px var(--gold);
+}
+@media (max-width: 880px) {
+  .day-entries > .log-message:not(:empty) {
+    bottom: calc(70px + env(safe-area-inset-bottom));
+  }
+}
