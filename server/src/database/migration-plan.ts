@@ -11,7 +11,7 @@ function invalid(): never {
 const columnPattern = new RegExp(
   [
     "^(?<name>[a-z_][a-z0-9_]{0,63}) ",
-    String.raw`(?<type>(?:TINYINT|SMALLINT|INT|BIGINT)(?: UNSIGNED)?|DATE|DATETIME\(6\)|(?:VAR)?CHAR\([1-9]\d{0,3}\)|TEXT|MEDIUMBLOB|ENUM\('[a-z_]+'(?:,'[a-z_]+')*\))`,
+    String.raw`(?<type>(?:TINYINT|SMALLINT|INT|BIGINT)(?: UNSIGNED)?|DATE|DATETIME\(6\)|(?:VAR)?CHAR\([1-9]\d{0,3}\)|TEXT|MEDIUMTEXT|MEDIUMBLOB|ENUM\('[a-z_]+'(?:,'[a-z_]+')*\))`,
     "(?: CHARACTER SET (?<charset>ascii|utf8mb4))?(?: COLLATE (?<collation>ascii_bin))?",
     "(?<nullability> NOT NULL| NULL)?(?<auto> AUTO_INCREMENT)?(?<primary> PRIMARY KEY)?(?<unique> UNIQUE)?",
     String.raw`(?: DEFAULT (?<value>1|CURRENT_TIMESTAMP\(6\)))?(?<update> ON UPDATE CURRENT_TIMESTAMP\(6\))?`,

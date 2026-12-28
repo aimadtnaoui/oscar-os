@@ -1,9 +1,10 @@
 import { Annual } from "./annual/Annual";
 import { Discipline } from "./discipline/Discipline";
 
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   CalendarDays,
+  BookLock,
   Check,
   ChevronDown,
   Wallet,
@@ -22,12 +23,14 @@ import { SystemStatus } from "./SystemStatus";
 import type { Access } from "./access";
 import type { Workspace } from "../../shared/workspace";
 
+const Vault = lazy(() => import("./vault/Vault"));
 const pages = [
   ["dashboard", "لوحة القيادة", "الرئيسية", LayoutDashboard],
   ["discipline", "الانضباط اليومي", "الانضباط", ListChecks],
   ["goals", "أهدافي", "أهدافي", Target, "لا توجد أهداف مسجّلة"],
   ["finance", "المالية", "المالية", Wallet, "لا توجد معاملات مالية"],
   ["evolution", "تطوّري", "تطوّري", TrendingUp, "لا توجد إنجازات مسجّلة"],
+  ["vault", "مساحتي الخاصة", "مساحتي", BookLock],
   ["settings", "الإعدادات", "الإعدادات", Settings2],
 ] as const;
 
@@ -224,7 +227,7 @@ export function Shell(props: Props) {
           <h1 id="page-title" tabIndex={-1}>
             {title}
           </h1>
-          <YearPicker {...props} />
+          {id !== "vault" && <YearPicker {...props} />}
         </header>
         <div className="feedback" role="status">
           {access.busy ? "جارٍ الحفظ…" : access.saved ? "تم الحفظ" : ""}
@@ -255,6 +258,10 @@ export function Shell(props: Props) {
               refresh={access.refresh}
               finance={id === "finance"}
             />
+          ) : id === "vault" ? (
+            <Suspense fallback="جارٍ التحميل…">
+              <Vault />
+            </Suspense>
           ) : id === "settings" ? (
             <Preferences {...props} />
           ) : (
