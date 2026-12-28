@@ -172,6 +172,8 @@ export function validate(
       if (k === "wage" && other.end)
         check(e.day! <= other.end, "التعديل بعد انتهاء العمل.");
     }
+    if (k === "task" && edited?.id === e.id && e.done && e.day)
+      check(e.day <= today, "لا يمكن تسجيل إنجاز مستقبلي.");
     if (k === "opening") once(k);
     if (k === "occurred") once(k + e.goal);
     if (k === "legacy" || k === "loan") check(e.note, "سجّل سبب الدين.");

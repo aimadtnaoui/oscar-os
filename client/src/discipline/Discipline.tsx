@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  ArrowLeft,
   CalendarDays,
   Check,
   ChevronLeft,
@@ -18,11 +19,53 @@ import {
   versionAt,
   firstDay,
   type Journal,
+  type Habit,
 } from "../../../shared/discipline";
 import { Calendar, Editor, Feedback, fullDate, states } from "./Dialogs";
-import { Dial, Overview, RatesList } from "./Indicators";
+import { Dial, RatesList } from "./Indicators";
 import { useJournal, type Log } from "./useJournal";
 import "./discipline.css";
+
+function Mark({
+  log,
+  h,
+  day,
+  today,
+}: {
+  log: Log;
+  h: Habit;
+  day: string;
+  today: string;
+}) {
+  const state = status(h, day, today);
+  const name = versionAt(h, day).name;
+  return (
+    <button
+      className="mark"
+      disabled={!editable(state) || log.busy}
+      aria-pressed={state === "done"}
+      aria-label={name + "، " + states[state]}
+      onClick={() =>
+        void log.save({
+          kind: "mark",
+          id: h.id,
+          day,
+          done: state !== "done",
+        })
+      }
+    >
+      <span className="mark-box">
+        {state === "done" && <Check size={17} />}
+      </span>
+      <span>
+        <bdi>{name}</bdi>
+        {(state === "off" || state === "missed" || h.last === day) && (
+          <small>{h.last === day ? "آخر يوم" : states[state]}</small>
+        )}
+      </span>
+    </button>
+  );
+}
 
 function Week({
   data,
@@ -138,34 +181,7 @@ function Book({ log, data }: { log: Log; data: Journal }) {
             const name = versionAt(h, day).name;
             return (
               <div key={h.id} className="habit-line" data-state={state}>
-                <button
-                  className="mark"
-                  disabled={!editable(state) || log.busy}
-                  aria-pressed={state === "done"}
-                  aria-label={name + "، " + states[state]}
-                  onClick={() =>
-                    void log.save({
-                      kind: "mark",
-                      id: h.id,
-                      day,
-                      done: state !== "done",
-                    })
-                  }
-                >
-                  <span className="mark-box">
-                    {state === "done" && <Check size={17} />}
-                  </span>
-                  <span>
-                    <bdi>{name}</bdi>
-                    {(state === "off" ||
-                      state === "missed" ||
-                      h.last === day) && (
-                      <small>
-                        {h.last === day ? "آخر يوم" : states[state]}
-                      </small>
-                    )}
-                  </span>
-                </button>
+                <Mark log={log} h={h} day={day} today={today} />
                 <button
                   className="line-tool"
                   aria-label={"تقويم " + name}
@@ -219,12 +235,36 @@ export function Discipline({
     ) : (
       <p role="status">جارٍ تحميل سجلّ العادات…</p>
     );
-  if (overview)
-    return (
-      <>
-        <Overview data={data} day={anchor(year, data.today)} />
-        {log.error && <Feedback log={log} />}
-      </>
+  if (overview) {
+    const day = anchor(year, data.today);
+    const values = periods(data.habits, day, data.today);
+    const visible = data.habits.filter(
+      (h) => status(h, day, data.today) !== "outside",
     );
+    return (
+      <section className="discipline-overview">
+        <div className="d-heading">
+          <a href="#discipline">
+            الانضباط اليومي <ArrowLeft size={17} />
+          </a>
+          <small>{fullDate(day)}</small>
+        </div>
+        <div className="d-habits">
+          <Dial score={values.day} />
+          <div>
+            {visible.map((h) => (
+              <div data-state={status(h, day, data.today)} key={h.id}>
+                <Mark log={log} h={h} day={day} today={data.today} />
+              </div>
+            ))}
+            {!visible.length && <p>لا عادات لهذا اليوم.</p>}
+          </div>
+        </div>
+        {day > data.today && <p>يفتح التسجيل في موعده بتوقيت المغرب.</p>}
+        <RatesList values={values} />
+        <Feedback log={log} />
+      </section>
+    );
+  }
   return <Book data={data} log={log} />;
 }

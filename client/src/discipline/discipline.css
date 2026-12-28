@@ -135,14 +135,6 @@
   transform: scaleX(-1);
   color: var(--gold);
 }
-.discipline-overview {
-  display: flex;
-  gap: 5%;
-  align-items: center;
-  margin-top: 42px;
-  padding-block: 30px;
-  border-top: 1px solid var(--line);
-}
 .discipline-overview a {
   font-weight: 600;
   display: flex;
@@ -540,14 +532,6 @@
   .mark-box {
     width: 22px;
     height: 22px;
-  }
-  .discipline-overview {
-    display: block;
-    padding-block: 18px;
-    margin-top: 26px;
-  }
-  .discipline-overview a {
-    margin-bottom: 14px;
   }
   .discipline-overview .ratios bdi {
     font-size: 1rem;

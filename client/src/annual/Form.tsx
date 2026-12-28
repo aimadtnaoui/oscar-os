@@ -557,7 +557,10 @@ export function EntryForm({
       {(k === "staff" || k === "wage") &&
         field("due", "يوم الاستحقاق من 1 إلى 31", "number", true)}
       {k === "staff" && field("end", "آخر يوم عمل (اختياري)", "date")}
-      {k === "treatment" && field("next", "الجلسة المقبلة (اختيارية)", "date")}
+      {k === "treatment" && (
+        <p>يُحسب الموعد المقبل بعد ثلاثة أشهر من تاريخ الجلسة.</p>
+      )}
+      {k === "task" && field("day", "موعد المهمة (اختياري)", "date")}
       {["group", "want", "owned", "item"].includes(k) &&
         field(
           "url",

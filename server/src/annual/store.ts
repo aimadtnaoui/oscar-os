@@ -10,6 +10,7 @@ import { localDay, untilTomorrow } from "../../../shared/discipline.js";
 import {
   entry,
   labelChange,
+  pinList,
   defaults,
   labelKey,
   type LabelChange,
@@ -28,6 +29,7 @@ type Write = Extract<RequestBody, { request: string }>;
 type State = {
   entries: Entry[];
   revision: number;
+  pins: string[] | undefined;
   initialized: boolean;
   removed: Set<string>;
   history: Prior[];
@@ -48,10 +50,17 @@ async function read(
   const removed = new Set<string>();
   const versions: Prior[] = [];
   let initialized = false;
+  let pins: string[] | undefined;
   for (const r of rows) {
     if (r.entry_type === "catalog") continue;
+    const details =
+      typeof r.details === "string" ? JSON.parse(r.details) : r.details;
+    if (r.entry_type === "pins") {
+      pins = pinList.parse(details);
+      continue;
+    }
     const value = entry.parse({
-      ...(typeof r.details === "string" ? JSON.parse(r.details) : r.details),
+      ...details,
       id: r.entity_key,
       kind: r.entry_type,
       ...(r.day ? { day: r.day } : {}),
@@ -70,6 +79,7 @@ async function read(
   }
   return {
     entries: [...current.values()],
+    pins,
     revision: rows.at(-1)?.id ?? 0,
     initialized,
     removed,
@@ -80,6 +90,15 @@ function edits(state: State, cmd: Write): Entry[] {
   if ("label" in cmd) return [];
   const { entries, removed } = state;
   const goals = entries.filter(isGoal).filter((e) => !removed.has(e.id));
+  if ("pins" in cmd) {
+    const valid = new Set(goals.map((g) => g.id));
+    check(
+      new Set(cmd.pins).size === cmd.pins.length &&
+        cmd.pins.every((id) => valid.has(id)),
+      "اختر أهدافًا متاحة من السنة الحالية دون تكرار.",
+    );
+    return [];
+  }
   if ("order" in cmd) {
     const ids = new Set(cmd.order);
     check(
@@ -222,6 +241,11 @@ async function write(
     "INSERT INTO annual_changes(year_number,request_key,payload_hash) VALUES(?,?,?)",
     [cmd.year, cmd.request, hash],
   );
+  if ("pins" in cmd)
+    await c.execute(
+      "INSERT INTO annual_entries(change_id,entity_key,entry_type,details,removed) VALUES(?,'pins','pins',?,0)",
+      [result.insertId, JSON.stringify(cmd.pins)],
+    );
   if (label)
     await c.execute(
       "INSERT INTO annual_entries(change_id,entity_key,entry_type,details,removed) VALUES(?,'catalog','catalog',?,0)",
@@ -319,6 +343,7 @@ export function annual(access: OwnerAccess, key: string, input: RequestBody) {
       return {
         year,
         today,
+        pins: state.pins?.filter((id) => !state.removed.has(id)),
         catalog: await catalog(c),
         refreshMs: untilTomorrow(now),
         entries: state.entries.filter((e) => !state.removed.has(e.id)),
