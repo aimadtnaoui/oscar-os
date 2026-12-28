@@ -1,0 +1,10 @@
+CREATE TABLE vault_records (
+  record_key VARCHAR(96) CHARACTER SET ascii PRIMARY KEY,
+  section_name VARCHAR(16) CHARACTER SET ascii NOT NULL,
+  revision INT UNSIGNED NOT NULL CHECK (revision > 0),
+  request_key CHAR(36) CHARACTER SET ascii NOT NULL UNIQUE,
+  payload TEXT CHARACTER SET utf8mb4 NOT NULL CHECK (JSON_VALID(payload)),
+  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  INDEX vault_section (section_name, created_at)
+) ENGINE=InnoDB;

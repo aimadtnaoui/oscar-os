@@ -18,6 +18,8 @@ export function createApp(
           "connect-src": ["'self'"],
           "base-uri": ["'none'"],
           "font-src": ["'self'"],
+          "img-src": ["'self'", "data:", "blob:"],
+          "worker-src": ["'self'"],
           "style-src": ["'self'"],
           "frame-ancestors": ["'none'"],
           "upgrade-insecure-requests": null,
@@ -30,6 +32,11 @@ export function createApp(
     express.static(clientDir, {
       setHeaders(res, path) {
         if (path.endsWith(".html")) res.setHeader("Cache-Control", "no-store");
+        if (/\/vault-kdf-[\w-]+\.js$/.test(path))
+          res.setHeader(
+            "Content-Security-Policy",
+            "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'",
+          );
       },
     }),
   );

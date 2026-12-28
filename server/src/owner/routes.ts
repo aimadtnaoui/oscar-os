@@ -1,3 +1,4 @@
+import { vaultRoutes } from "../vault/routes.js";
 import { storageProbe } from "../storage-probe.js";
 import { annual, privatePhoto } from "../annual/store.js";
 import { input, Rule } from "../../../shared/annual/model.js";
@@ -65,6 +66,7 @@ export function ownerRoutes(access?: OwnerAccess) {
   }
 
   const root = process.env.STORAGE_ROOT;
+  if (access) routes.use("/vault", vaultRoutes(access, token, root));
   if (access && store && root && process.env.OSCAR_STORAGE_PROBE === "1") {
     routes.use(
       "/storage-probe",
