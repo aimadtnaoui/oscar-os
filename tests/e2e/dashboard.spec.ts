@@ -139,7 +139,9 @@ test("dashboard uses live journals for shortcuts, pins, habit marks and detail l
   await expect(cash).toContainText("25,000 درهم");
   await expect(page.locator(".d-goal")).toContainText("31.25%");
   await expect(page.locator(".d-goal")).toContainText("55,000 درهم");
-  await expect(page.locator(".d-alerts")).toContainText("2027-04-20");
+  await expect(page.locator(".d-alerts")).toContainText(
+    "الموعد القادم بعد 5 أيام · 2027-04-20",
+  );
   await button("تحديث روّاد الأعمال").click();
   await drawer.locator("[name=count]").fill("27200");
   await button("حفظ تحديث العضوية").click();

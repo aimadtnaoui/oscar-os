@@ -57,3 +57,20 @@ export async function encodeImage(file: File) {
     img.close();
   }
 }
+
+const dayCount = new Intl.NumberFormat("ar-u-nu-latn", {
+  style: "unit",
+  unit: "day",
+  unitDisplay: "long",
+});
+
+export function alertTiming(date: string, today: string) {
+  if (date.length === 7)
+    return date === today.slice(0, 7) ? "هذا الشهر" : "الشهر المقبل";
+  // Both are Moroccan civil dates. Compare date-only values across clock changes.
+  const days = (Date.parse(date) - Date.parse(today)) / 86400000;
+  if (!days) return "الموعد اليوم";
+  const count = Math.abs(days);
+  const duration = count === 2 ? "يومين" : dayCount.format(count);
+  return (days < 0 ? "متأخر منذ " : "الموعد القادم بعد ") + duration;
+}

@@ -43,7 +43,14 @@ import { Discipline } from "../discipline/Discipline";
 import { Dial } from "../Dial";
 import { Landscape } from "../Landscape";
 import { yearPosition } from "../calendar";
-import { mad, number, photoUrl, type Context, type Save } from "./common";
+import {
+  alertTiming,
+  mad,
+  number,
+  photoUrl,
+  type Context,
+  type Save,
+} from "./common";
 import { Bar, Trend } from "./Details";
 import { Art, Drawer } from "./Elements";
 import { Ledger } from "./Finance";
@@ -556,15 +563,7 @@ function Alerts({ book, data }: { book: Book; data: Summary }) {
         const status =
           kind === "negative"
             ? "راجع التدفقات النقدية"
-            : overdue
-              ? "متأخر"
-              : date === book.today
-                ? "اليوم"
-                : kind === "goal"
-                  ? "موعد الهدف"
-                  : kind === "appointment"
-                    ? "موعد شخصي"
-                    : "استحقاق قريب";
+            : alertTiming(date, book.today);
         return (
           <div key={i} className={"d-alert" + (overdue ? " d-negative" : "")}>
             <Icon size={19} />

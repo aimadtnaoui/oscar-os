@@ -9,7 +9,7 @@ import {
 } from "../shared/annual/dashboard";
 import { progress } from "../shared/annual/progress";
 import { type Book, type Entry, type Goal } from "../shared/annual/model";
-import { mad } from "../client/src/annual/common";
+import { alertTiming, mad } from "../client/src/annual/common";
 const today = "2027-04-23";
 function book(...entries: Entry[]): Book {
   return { entries, year: 2027, today, revision: 0, initialized: true };
@@ -167,4 +167,15 @@ it("alerts only on unpaid salaries, dated tasks and real obligations in the sele
   );
   expect(reminders(b).map((a) => a.kind)).toEqual(["negative", "appointment"]);
   expect(reminders({ ...b, today: "2028-01-01" })).toEqual([]);
+});
+
+it("describes upcoming and overdue alerts without inventing a day for month-only dates", () => {
+  const timing = (date: string) => alertTiming(date, "2028-03-01");
+  expect(timing("2028-02-28")).toBe("متأخر منذ يومين");
+  expect(timing("2028-02-29")).toBe("متأخر منذ يوم");
+  expect(timing("2028-03-01")).toBe("الموعد اليوم");
+  expect(timing("2028-03-03")).toBe("الموعد القادم بعد يومين");
+  expect(timing("2028-03-06")).toBe("الموعد القادم بعد 5 أيام");
+  expect(timing("2028-03")).toBe("هذا الشهر");
+  expect(alertTiming("2028-04", "2028-03-31")).toBe("الشهر المقبل");
 });

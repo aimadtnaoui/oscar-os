@@ -31,6 +31,8 @@ const pages = [
   ["settings", "الإعدادات", "الإعدادات", Settings2],
 ] as const;
 
+const navigation = pages.filter(([id]) => id !== "evolution");
+
 type Props = { access: Access; data: Workspace };
 const currentPage = () =>
   pages.find((page) => page[0] === location.hash.slice(1).split("/")[0]) ??
@@ -200,7 +202,7 @@ export function Shell(props: Props) {
       <aside>
         <Brand />
         <nav aria-label="التنقل الرئيسي">
-          {pages.map(([key, label, short, Symbol]) => (
+          {navigation.map(([key, label, short, Symbol]) => (
             <a
               key={key}
               href={"#" + key}
