@@ -235,6 +235,7 @@ export function vaultRoutes(
     res.json(saved);
   });
   api.use(((error, _req, res, _next) => {
+    void _next;
     if (res.headersSent) {
       res.destroy();
       return;

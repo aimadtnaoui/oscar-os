@@ -1,0 +1,199 @@
+import {
+  documentSchema,
+  maxFile,
+  recordKey,
+  type Doc,
+  type Media,
+  type Of,
+  type Section,
+  type Stored,
+} from "../../../shared/vault";
+export class Problem extends Error {}
+const messages: Record<number, string> = {
+  401: "انتهت جلسة المالك. سجّل الدخول مجددًا.",
+  409: "تغيّر السجل في نافذة أخرى. انسخ تعديلاتك قبل إعادة التحميل.",
+  413: "تجاوز المحتوى حد الحفظ. قلّل حجمه.",
+  422: "راجع تنسيق الملف والبيانات المرتبطة.",
+  429: "هناك رفع آخر قيد التنفيذ. انتظر انتهاءه.",
+  507: "المساحة المتاحة غير كافية.",
+};
+export const fileURL = (id: string) =>
+  "/api/vault/files/" + encodeURIComponent(id);
+export async function api(path: string, init?: RequestInit) {
+  const response = await fetch("/api/vault" + path, {
+    cache: "no-store",
+    ...init,
+  });
+  if (!response.ok) {
+    if (response.status === 401)
+      window.dispatchEvent(new Event("oscar-expired"));
+    throw new Problem(
+      messages[response.status] ??
+        "تعذّر الوصول إلى الخزانة. راجع الاتصال والتخزين.",
+    );
+  }
+  return response;
+}
+export const putFile = async (
+  media: Media,
+  body: Blob,
+  id: string = crypto.randomUUID(),
+  signal?: AbortSignal,
+) => {
+  if (body.size > maxFile || !body.size)
+    throw new Problem("يجب أن يكون حجم الملف بين بايت واحد و50 MB.");
+  await api("/files/" + media + "/" + id, {
+    method: "PUT",
+    body,
+    ...(signal ? { signal } : {}),
+    headers: { "Content-Type": "application/octet-stream", "X-Oscar": "1" },
+  });
+  return id;
+};
+export const message = (error: unknown) =>
+  error instanceof Problem
+    ? error.message
+    : "تعذّر إتمام العملية. تحقق من الاتصال والملف.";
+type Pending = { doc: Doc; request: string };
+// One queue for the five shelves. Only encrypted envelopes ever enter it for SECURITY.
+export class Shelf {
+  rows = new Map<string, Stored>();
+  loaded = new Set<Section>();
+  private loading = new Set<Section>();
+  private pending = new Map<string, Pending>();
+  private timer?: number;
+  private writing = false;
+  private listeners = new Set<() => void>();
+  private version = 0;
+  snapshot = () => this.version;
+  subscribe = (f: () => void) => {
+    this.listeners.add(f);
+    return () => {
+      this.listeners.delete(f);
+    };
+  };
+  notify = () => {
+    this.version++;
+    this.listeners.forEach((f) => f());
+  };
+  usage?: { used: number; capacity: number; available: number };
+  error = "";
+  saveError = "";
+  report(error=""){this.error=error; this.notify()}
+  activity = "";
+  saved = false;
+  get dirty() {
+    return !!this.pending.size || this.writing;
+  }
+  get status() {
+    return (
+      this.activity ||
+      (this.dirty ? "جارٍ الحفظ…" : this.saved ? "تم الحفظ" : "")
+    );
+  }
+  list<K extends Doc["kind"]>(kind: K) {
+    return [...this.rows.values()]
+      .filter((r) => r.doc.kind === kind)
+      .map((r) => r.doc as Of<K>);
+  }
+  latest<T extends Doc>(doc: T): T {
+    return (this.rows.get(recordKey(doc))?.doc as T) ?? doc;
+  }
+  async meter() {
+    try {
+      this.usage = await (await api("/usage")).json();
+      this.notify();
+    } catch {
+      /* Missing usage must not prevent text editing. */
+    }
+  }
+  async load(group: Section) {
+    if (this.loaded.has(group) || this.loading.has(group)) return;
+    this.loading.add(group);
+    this.error = "";
+    try {
+      let next: string | null = "";
+      do {
+        const result: { rows: Stored[]; next: string | null } = await (
+          await api("/" + group + "?after=" + next)
+        ).json();
+        for (const row of result.rows) {
+          const d = documentSchema.parse(row.doc);
+          this.rows.set(recordKey(d), { ...row, doc: d });
+        }
+        next = result.next;
+      } while (next);
+      this.loaded.add(group);
+    } catch (e) {
+      this.error = message(e);
+    } finally {
+      this.loading.delete(group);
+      this.notify();
+    }
+  }
+  change = (doc: Doc) => {
+    const key = recordKey(doc);
+    const row = this.rows.get(key) ?? {
+      revision: 0,
+      created: new Date().toISOString(),
+    };
+    this.rows.set(key, { ...row, doc });
+    this.pending.set(key, { doc, request: crypto.randomUUID() });
+    this.saved = false;
+    clearTimeout(this.timer);
+    if (!this.saveError) this.timer = window.setTimeout(this.flush, 500);
+    this.notify();
+  };
+  private async send({ doc, request }: Pending) {
+    const key = recordKey(doc);
+    const revision = this.rows.get(key)?.revision ?? 0;
+    if (!documentSchema.safeParse(doc).success)
+      throw new Problem("راجع طول النص والروابط وعدد المرفقات قبل الحفظ.");
+    const response = await api("", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Oscar": "1" },
+      body: JSON.stringify({ doc, request, revision }),
+    });
+    const saved: Stored = await response.json();
+    const newer = this.pending.get(key);
+    if (newer?.request === request) this.pending.delete(key);
+    this.rows.set(key, { ...saved, doc: newer?.doc ?? saved.doc });
+  }
+  flush = async () => {
+    if (this.writing || !this.pending.size) return;
+    clearTimeout(this.timer);
+    this.writing = true;
+    this.saveError = "";
+    this.notify();
+    try {
+      while (this.pending.size)
+        await this.send(this.pending.values().next().value!);
+      this.saved = true;
+    } catch (e) {
+      this.saveError = message(e);
+    } finally {
+      this.writing = false;
+      this.notify();
+    }
+  };
+  async seal(doc: Of<"secret"> | Of<"keys">) {
+    await this.send({ doc, request: crypto.randomUUID() });
+    this.saved = true;
+    this.notify();
+  }
+  async task(label: string, work: () => Promise<void>) {
+    if (this.activity) return;
+    this.error = "";
+    this.activity = label;
+    this.notify();
+    try {
+      await work();
+    } catch (e) {
+      this.error = message(e);
+    } finally {
+      this.activity = "";
+      this.notify();
+      void this.meter();
+    }
+  }
+}
