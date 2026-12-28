@@ -1,3 +1,4 @@
+import { storageProbe } from "../storage-probe.js";
 import { annual, privatePhoto } from "../annual/store.js";
 import { input, Rule } from "../../../shared/annual/model.js";
 import { disciplineRequest } from "../../../shared/discipline.js";
@@ -61,6 +62,17 @@ export function ownerRoutes(access?: OwnerAccess) {
     return access && found && /^[\w-]{43}$/.test(found)
       ? digest(access.hash, found)
       : undefined;
+  }
+
+  const root = process.env.STORAGE_ROOT;
+  if (access && store && root && process.env.OSCAR_STORAGE_PROBE === "1") {
+    routes.use(
+      "/storage-probe",
+      storageProbe(root, access.origin, async (req) => {
+        const key = token(req);
+        return !!key && !!(await store.workspace(key));
+      }),
+    );
   }
 
   const unavailable = (res: Response) => reject(res, 503, "UNAVAILABLE");
