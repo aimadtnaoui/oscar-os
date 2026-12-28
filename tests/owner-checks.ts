@@ -114,9 +114,9 @@ export async function checkOwner({
     const next = workspace.parse(await (await send("session")).json());
     expect(next.years).toEqual([2027, 2028]);
     expect(next.settings.activeYear).toBe(2028);
-    expect(
-      (await (await send("annual", { year: 2028 })).json()).entries,
-    ).toEqual([]);
+    const nextBook = await (await send("annual", { year: 2028 })).json();
+    expect(nextBook.entries).toEqual([]);
+    expect(nextBook.catalog.sources).toContain("one-time");
     expect((await send("discipline", { year: 2027 })).status).toBe(409);
     const carried = await (await send("discipline", { year: 2028 })).json();
     expect(carried.habits).toHaveLength(6);

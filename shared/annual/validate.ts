@@ -2,6 +2,7 @@ import {
   actions,
   amount,
   budgets,
+  byDay,
   counts,
   general,
   isGoal,
@@ -11,11 +12,12 @@ import {
   type Entry,
   type Kind,
 } from "./model.js";
-import { allocatedBefore, balance, payslips } from "./money.js";
+import { ledgerKinds, allocatedBefore, balance, payslips } from "./money.js";
 
 export const dated: Kind[] = [
   "opening",
   "earned",
+  "gift",
   "cost",
   "legacy",
   "loan",
@@ -43,6 +45,7 @@ export const dated: Kind[] = [
 export const named: Kind[] = [
   "goal",
   "earned",
+  "gift",
   "cost",
   "legacy",
   "loan",
@@ -61,6 +64,7 @@ export const named: Kind[] = [
 export const priced: Kind[] = [
   "opening",
   "earned",
+  "gift",
   "cost",
   "legacy",
   "loan",
@@ -104,6 +108,7 @@ export function validate(
   for (const e of entries) {
     const k = e.kind;
     const parent = e.goal ? map.get(e.goal) : undefined;
+    if (e.time) check(ledgerKinds.includes(k), "الوقت خاص بالحركات المالية.");
     if (named.includes(k)) check(e.name, "الاسم مطلوب.");
     if (dated.includes(k)) check(e.day, "التاريخ مطلوب.");
     if (e.day) {
@@ -126,7 +131,7 @@ export function validate(
           budgets.includes(e.mode) && amount(e) > 0n,
           "أدخل ميزانية أكبر من صفر أو اتركها فارغة.",
         );
-      if (e.mode === "income") check(amount(e) > 0n, "حدد الدخل المستهدف.");
+      if (e.mode === "income") check(amount(e) > 0n, "حدد الرصيد المستهدف.");
       if (counts.includes(e.mode))
         check(e.count && e.count > 0, "أدخل العدد المستهدف.");
       if (e.mode === "event") check(e.month, "حدد الشهر المستهدف.");
@@ -204,7 +209,7 @@ export function validate(
   if (
     edited?.kind === "reserve" &&
     (!previous ||
-      edited.day !== previous.day ||
+      byDay(edited, previous) !== 0 ||
       amount(edited) > amount(previous))
   ) {
     check(

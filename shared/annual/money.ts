@@ -1,31 +1,13 @@
 import {
   amount,
+  cashKinds,
   byDay,
   requireRule as check,
   type Entry,
   type Kind,
 } from "./model.js";
 
-export const outflows: Kind[] = [
-  "cost",
-  "buy",
-  "aid",
-  "platform",
-  "item",
-  "salary",
-  "advance",
-  "bonus",
-  "treatment",
-  "settle",
-];
-export const cashKinds: Kind[] = [
-  "earned",
-  "opening",
-  "loan",
-  "sale",
-  "pay",
-  ...outflows,
-];
+export { outflows, cashKinds } from "./model.js";
 export const ledgerKinds: Kind[] = [
   ...cashKinds,
   "legacy",
@@ -34,7 +16,14 @@ export const ledgerKinds: Kind[] = [
   "commitment",
 ];
 export const sum = (rows: Entry[]) => rows.reduce((s, e) => s + amount(e), 0n);
+export type Movement = {
+  entry: Entry;
+  cash: bigint;
+  debt: bigint;
+  delta: bigint;
+};
 export function balance(rows: Entry[]) {
+  const ledger: Movement[] = [];
   const reserved = new Map<string, bigint>();
   const loans = new Map<string, bigint>();
   const purchases = new Set<string>();
@@ -46,6 +35,7 @@ export function balance(rows: Entry[]) {
     assigned = 0n;
   const ordered = rows.filter((e) => ledgerKinds.includes(e.kind)).sort(byDay);
   for (const e of ordered) {
+    const before = cash;
     const n = amount(e),
       key = e.goal ?? "",
       held = reserved.get(key) ?? 0n;
@@ -54,6 +44,7 @@ export function balance(rows: Entry[]) {
         earned += n;
         cash += n;
         break;
+      case "gift":
       case "opening":
       case "sale":
         cash += n;
@@ -99,8 +90,10 @@ export function balance(rows: Entry[]) {
         cash -= n;
         spent += n;
     }
+    ledger.push({ entry: e, cash, debt, delta: cash - before });
   }
   return {
+    ledger,
     earned,
     spent,
     cash,
@@ -186,8 +179,8 @@ export function allocatedBefore(rows: Entry[], record: Entry) {
   const prior = rows.filter(
     (e, i) =>
       e.id !== record.id &&
-      (e.day! < record.day! ||
-        (e.day === record.day && (index < 0 || i < index))),
+      (byDay(e, record) < 0 ||
+        (byDay(e, record) === 0 && (index < 0 || i < index))),
   );
   return balance(prior).free;
 }

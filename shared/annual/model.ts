@@ -9,7 +9,7 @@ export const areas = {
   work: "السيتاب وفريق العمل",
 };
 export const modes = {
-  income: "دخل سنوي",
+  income: "رصيد نقدي مستهدف",
   purchase: "ادخار وشراء",
   debt: "سداد الديون",
   clean: "عدم الاقتراض",
@@ -29,6 +29,7 @@ export const kinds = {
   goal: "هدف",
   opening: "رصيد افتتاحي",
   earned: "دخل مكتسب",
+  gift: "هدية",
   cost: "مصروف",
   legacy: "دين سابق",
   loan: "اقتراض جديد",
@@ -62,7 +63,7 @@ export const kinds = {
 export type Kind = keyof typeof kinds;
 export type Mode = keyof typeof modes;
 export const actions: Record<Mode, Kind[]> = {
-  income: ["earned"],
+  income: ["earned", "gift"],
   purchase: ["reserve", "release", "buy"],
   debt: ["legacy", "loan", "pay"],
   clean: ["loan"],
@@ -80,6 +81,7 @@ export const actions: Record<Mode, Kind[]> = {
 };
 export const general: Kind[] = [
   "earned",
+  "gift",
   "cost",
   "opening",
   "legacy",
@@ -137,6 +139,10 @@ export const entry = z.strictObject({
   role: text.optional(),
   model: text.optional(),
   day: date.optional(),
+  time: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+    .optional(),
   end: date.optional(),
   next: date.optional(),
   month: month.optional(),
@@ -166,6 +172,30 @@ export function isGoal(e: Entry): e is Goal {
 }
 const year = z.int().min(firstYear).max(9999);
 const write = { year, request: id, revision: z.int().nonnegative() };
+export const labelChange = z.strictObject({
+  list: z.enum(["sources", "categories"]),
+  name: text,
+  visible: z.boolean(),
+});
+export type LabelChange = z.infer<typeof labelChange>;
+export const defaults = {
+  sources: ["Mavely", "بينين"],
+  categories: [
+    "الطعام",
+    "النقل",
+    "السكن",
+    "الفواتير",
+    "الصحة",
+    "الملابس",
+    "العمل",
+    "الترفيه",
+    "العائلة",
+    "العناية الشخصية",
+    "أخرى",
+  ],
+};
+export const labelKey = (name: string) =>
+  name.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
 export const input = z.union([
   z.strictObject({ year }),
   z.strictObject({ year, history: id }),
@@ -173,19 +203,22 @@ export const input = z.union([
   z.strictObject({
     ...write,
     put: entry,
+    remember: z.boolean().optional(),
     jpeg: z
       .string()
       .max(960000)
       .regex(/^\/9j\/[A-Za-z0-9+/]+={0,2}$/)
       .optional(),
   }),
+  z.strictObject({ ...write, label: labelChange }),
   z.strictObject({ ...write, remove: id }),
   z.strictObject({ ...write, order: z.array(id).min(1).max(10000) }),
   z.strictObject({ ...write, initial: z.array(entry).min(1).max(100) }),
 ]);
 export type RequestBody = z.infer<typeof input>;
 export type Change =
-  | { put: Entry; jpeg?: string }
+  | { put: Entry; jpeg?: string; remember?: boolean }
+  | { label: LabelChange }
   | { remove: string }
   | { order: string[] }
   | { initial: Entry[] };
@@ -195,6 +228,9 @@ export const bookSchema = z.object({
   revision: z.int().nonnegative(),
   refreshMs: z.int().positive().optional(),
   entries: z.array(entry),
+  catalog: z
+    .object({ sources: z.array(text), categories: z.array(text) })
+    .optional(),
   initialized: z.boolean(),
 });
 export type Book = z.infer<typeof bookSchema>;
@@ -224,10 +260,31 @@ export function rate(n: bigint, d: bigint) {
   if (n <= 0n) return 0;
   return Math.min(99.9, Number((n * 1000n + d / 2n) / d) / 10);
 }
+export const outflows: Kind[] = [
+  "cost",
+  "buy",
+  "aid",
+  "platform",
+  "item",
+  "salary",
+  "advance",
+  "bonus",
+  "treatment",
+  "settle",
+];
+export const cashKinds: Kind[] = [
+  "earned",
+  "gift",
+  "opening",
+  "loan",
+  "sale",
+  "pay",
+  ...outflows,
+];
 export const goalEntries = (entries: Entry[], g: Goal) =>
   entries.filter((e) =>
     g.mode === "income"
-      ? e.kind === "earned"
+      ? cashKinds.includes(e.kind)
       : g.mode === "debt"
         ? ["loan", "legacy", "pay"].includes(e.kind)
         : g.mode === "clean"
@@ -235,4 +292,7 @@ export const goalEntries = (entries: Entry[], g: Goal) =>
           : e.goal === g.id,
   );
 export const byDay = (a: Entry, b: Entry) =>
-  (a.day ?? "").localeCompare(b.day ?? "");
+  (a.day ?? "").localeCompare(b.day ?? "") ||
+  Number(b.kind === "opening") - Number(a.kind === "opening") ||
+  // Original insertion order breaks ties, including legacy entries without times.
+  (a.time ?? "").localeCompare(b.time ?? "");

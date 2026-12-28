@@ -1,0 +1,334 @@
+.f-tabs,
+.f-line,
+.f-stats,
+.f-plot > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.f-tabs {
+  border-bottom: 1px solid var(--line);
+  justify-content: flex-start;
+  gap: clamp(16px, 3vw, 46px);
+  margin-bottom: 18px;
+}
+.f-tabs button {
+  padding: 0 1px 13px;
+  color: var(--muted);
+  font-size: 0.96rem;
+  border-bottom: 2px solid transparent;
+}
+.f-tabs [aria-pressed="true"] {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+.finance .a-cash {
+  border: 0;
+  margin: 0;
+  padding: 13px 0 26px;
+  gap: 18px;
+}
+.finance .a-cash strong {
+  font:
+    500 clamp(1.85rem, 3.75vw, 3.45rem)/1.32 "Manrope Variable",
+    "IBM Plex Sans Arabic",
+    sans-serif;
+}
+.f-target {
+  width: 44%;
+  min-width: 0;
+  font-size: 0.95rem;
+}
+.f-target .a-bar progress {
+  height: 5px;
+}
+.f-line {
+  gap: 10px;
+  flex-wrap: wrap;
+  line-height: 2;
+}
+.f-line button {
+  gap: 7px;
+}
+.f-stats {
+  border-block: 1px solid var(--line);
+  padding-block: 19px;
+  align-items: stretch;
+}
+.f-stats > div {
+  flex: 1;
+  min-width: 0;
+}
+.f-stats > div + div {
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: 4%;
+}
+.f-stats bdi {
+  display: block;
+  font-size: clamp(1rem, 1.6vw, 1.42rem);
+  margin-top: 4px;
+}
+.f-stats small {
+  font-size: 0.93rem;
+}
+.f-actions {
+  margin: 20px 0;
+}
+.f-actions select {
+  max-width: 154px;
+  font-size: 0.88rem;
+  padding-inline: 8px;
+}
+.f-actions button {
+  gap: 6px;
+  min-height: 42px;
+}
+.f-actions button.a-gold {
+  background: var(--gold);
+  color: #17150f;
+  font-weight: 600;
+}
+.annual .f-actions button.a-gold:hover {
+  color: #111;
+  background: #efd194;
+}
+.f-ledger button,
+.f-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) 1fr 1fr 1fr 16px;
+  gap: 12px;
+  align-items: center;
+  text-align: start;
+  width: 100%;
+  border-bottom: 1px solid var(--line);
+  padding: 14px 0;
+  font-size: 0.94rem;
+}
+.f-columns,
+.f-date,
+.f-ledger svg {
+  color: var(--muted);
+  font-size: 0.83rem;
+}
+.f-columns {
+  padding: 8px 0;
+}
+.f-columns span:nth-child(n + 3),
+.f-ledger button > bdi,
+.f-after {
+  text-align: end;
+}
+.f-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.f-title svg {
+  flex: none;
+}
+.f-ledger small {
+  display: block;
+  font-size: 0.8rem;
+}
+.f-ledger .f-in {
+  color: var(--gold);
+}
+.f-ledger .f-after small {
+  display: none;
+}
+.f-ledger button:hover {
+  background: #dfbc7506;
+}
+.f-ledger {
+  margin-bottom: 24px;
+}
+.f-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8%;
+  margin-top: 18px;
+}
+.f-pair form {
+  flex-wrap: nowrap;
+  margin-bottom: 14px;
+}
+.f-pair input {
+  min-width: 0;
+}
+.f-pair button {
+  flex: none;
+}
+.f-label {
+  border-bottom: 1px solid var(--line);
+  padding-block: 6px;
+}
+.f-label button {
+  width: 40px;
+  color: var(--muted);
+}
+.f-period {
+  margin-bottom: 14px;
+}
+.finance .f-period select {
+  width: auto;
+}
+.f-trend {
+  border-bottom: 1px solid var(--line);
+  padding: 6px 0 12px;
+}
+.f-plot {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 14px;
+  font-size: 0.91rem;
+}
+.f-plot > div:first-child {
+  flex-direction: column;
+  align-items: flex-end;
+}
+.f-plot svg {
+  width: 100%;
+  height: 155px;
+  overflow: visible;
+  cursor: crosshair;
+}
+.f-plot .f-axis {
+  grid-column: 2;
+  gap: 0;
+}
+.f-axis button {
+  font-size: 0.75rem;
+  color: var(--muted);
+  width: 0;
+  flex: 1;
+  min-width: 0;
+}
+.f-share {
+  margin-bottom: 13px;
+  font-size: 0.92rem;
+}
+.f-share progress {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin-top: 6px;
+}
+@media (max-width: 750px) {
+  .f-pair {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .f-tabs {
+    gap: 0;
+    justify-content: space-between;
+  }
+  .f-tabs button {
+    font-size: clamp(0.71rem, 3.34vw, 0.9rem);
+    padding-bottom: 7px;
+  }
+  .finance .a-cash {
+    padding: 4px 0 17px;
+    display: grid;
+    gap: 12px;
+  }
+  .f-target {
+    width: 100%;
+    font-size: 0.85rem;
+  }
+  .finance .a-cash > div {
+    gap: 2px;
+  }
+  .f-target .a-bar {
+    margin: 0;
+  }
+  .f-stats {
+    gap: 6px;
+    padding-block: 12px;
+  }
+  .f-stats > div + div {
+    padding-inline-start: 7px;
+  }
+  .f-stats small,
+  .f-stats bdi {
+    font-size: clamp(0.72rem, 3.25vw, 0.91rem);
+  }
+  .f-stats bdi {
+    font-weight: 550;
+  }
+  .f-actions {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    gap: 5px;
+    margin-block: 14px;
+  }
+  .finance .f-actions button,
+  .finance .f-actions select {
+    font-size: clamp(0.72rem, 3.16vw, 0.88rem);
+    padding-inline: 6px;
+    gap: 3px;
+    min-width: 0;
+    max-width: none;
+    width: 100%;
+  }
+  .f-columns {
+    display: none;
+  }
+  .f-ledger button {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 6px;
+    font-size: 0.87rem;
+  }
+  .f-title {
+    gap: 6px;
+  }
+  .f-title small {
+    display: inline;
+    margin-inline-start: 6px;
+    font-size: 0.71rem;
+  }
+  .f-date {
+    grid-row: 2;
+    padding-inline-start: 24px;
+  }
+  .f-ledger button > bdi,
+  .f-after {
+    grid-column: 2;
+  }
+  .f-date,
+  .f-after,
+  .f-after small {
+    font-size: 0.74rem;
+    color: var(--muted);
+  }
+  .f-ledger .f-after small {
+    display: inline;
+  }
+  .f-ledger button > svg {
+    display: none;
+  }
+  .f-trend .f-line {
+    font-size: 0.86rem;
+    margin-bottom: 12px;
+    gap: 2px;
+  }
+  .f-plot {
+    font-size: 0.78rem;
+    gap: 0 6px;
+  }
+  .f-period h2,
+  .finance .f-line h2 {
+    font-size: 1rem;
+  }
+}
+@media (max-width: 380px) {
+  .f-actions svg {
+    display: none;
+  }
+  .f-tabs button {
+    font-size: 0.68rem;
+  }
+  .f-stats > div + div {
+    padding-inline-start: 4px;
+  }
+}

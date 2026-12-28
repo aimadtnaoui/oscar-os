@@ -2,6 +2,8 @@ import { createPortal } from "react-dom";
 import { useState, type FormEvent } from "react";
 import {
   isGoal,
+  defaults,
+  type Kind,
   actions,
   areas,
   modes,
@@ -29,7 +31,7 @@ import {
 import { useJournal } from "../discipline/useJournal";
 import { Editor as HabitEditor } from "../discipline/Dialogs";
 import { versionAt } from "../../../shared/discipline";
-import { balance } from "../../../shared/annual/money";
+import { balance, ledgerKinds } from "../../../shared/annual/money";
 
 function Routine({
   book,
@@ -106,7 +108,18 @@ export function EntryForm({
 }) {
   const { record: v, original, goal } = draft;
   const { entries, year, today } = book;
-  const k = v.kind;
+  const [k, setKind] = useState<Kind>(v.kind);
+  const catalog = book.catalog ?? defaults;
+  const income = k === "earned" || k === "gift";
+  const expense = k === "item" || k === "cost";
+  const [time] = useState(() =>
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Africa/Casablanca",
+      hourCycle: "h23",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date()),
+  );
   const [mode, setMode] = useState<Mode>(v.mode ?? "purchase");
   const [ref, setRef] = useState(v.ref ?? "");
   const [message, setMessage] = useState("");
@@ -124,7 +137,6 @@ export function EntryForm({
   const sources = entries.filter(
     (e) =>
       e.kind === k ||
-      (k === "earned" && e.kind === "platform") ||
       (k === "loan" && e.kind === "legacy") ||
       (k === "legacy" && e.kind === "loan"),
   );
@@ -198,7 +210,7 @@ export function EntryForm({
   const category = (label: string, opts: string[]) =>
     field("category", label, "text", true, [
       ...opts,
-      ...sources.map((s) => s.category ?? ""),
+      ...(expense ? catalog.categories : sources.map((s) => s.category ?? "")),
     ]);
   const zone =
     goalMode === "care"
@@ -225,6 +237,7 @@ export function EntryForm({
     (
       {
         earned: "مصدر الدخل",
+        gift: "مصدر الهدية",
         legacy: "اسم الدائن",
         loan: "اسم الدائن",
         staff: "اسم الموظف",
@@ -253,7 +266,8 @@ export function EntryForm({
         rank: v.rank,
       };
       for (const [key, value] of data) {
-        if (typeof value !== "string" || !value.trim()) continue;
+        if (key === "remember" || typeof value !== "string" || !value.trim())
+          continue;
         const type = fields[key as keyof Entry];
         result[key] =
           type === "decimal"
@@ -274,7 +288,11 @@ export function EntryForm({
         setMessage("تحقق من القيم والروابط والتواريخ المطلوبة.");
         return;
       }
-      await save({ put: parsed.data, ...(jpeg ? { jpeg } : {}) });
+      await save({
+        put: parsed.data,
+        ...(data.has("remember") ? { remember: true } : {}),
+        ...(jpeg ? { jpeg } : {}),
+      });
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "تعذّر تجهيز السجل.");
     } finally {
@@ -306,6 +324,24 @@ export function EntryForm({
     );
   return (
     <form className="a-form" onSubmit={submit}>
+      {v.kind === "earned" && !v.goal && !original && (
+        <label>
+          نوع المبلغ الوارد
+          <select
+            value={k}
+            onChange={(e) => {
+              setRef("");
+              setKind(e.target.value as Kind);
+            }}
+          >
+            {(["earned", "gift", "sale"] as const).map((t) => (
+              <option key={t} value={t}>
+                {kinds[t]}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {k === "goal" && (
         <label>
           نوع الهدف
@@ -375,7 +411,7 @@ export function EntryForm({
             label,
             "text",
             true,
-            sources.map((e) => e.name ?? ""),
+            income ? catalog.sources : sources.map((e) => e.name ?? ""),
             ["sale", "item"].includes(k) ? other?.name : undefined,
           )}
         </div>
@@ -441,6 +477,14 @@ export function EntryForm({
         )}
       {(k === "item" || k === "want" || k === "owned") &&
         category("التصنيف", zone.length ? zone : [goal?.name ?? ""])}
+      {(income || expense) && (
+        <label className="a-check">
+          <input name="remember" type="checkbox" />
+          {income
+            ? "حفظ المصدر للاستعمال لاحقًا"
+            : "حفظ التصنيف للاستعمال لاحقًا"}
+        </label>
+      )}
       {k === "want" && (
         <>
           {field("expected", "الثمن المتوقع بالدرهم", "decimal")}
@@ -499,6 +543,16 @@ export function EntryForm({
           true,
           undefined,
           k === "legacy" ? undefined : k === "opening" ? year + "-01-01" : day,
+        )}
+      {ledgerKinds.includes(k) &&
+        !["opening", "legacy", "commitment"].includes(k) &&
+        field(
+          "time",
+          "الساعة بتوقيت المغرب",
+          "time",
+          !original,
+          undefined,
+          original ? undefined : time,
         )}
       {(k === "staff" || k === "wage") &&
         field("due", "يوم الاستحقاق من 1 إلى 31", "number", true)}
