@@ -64,12 +64,18 @@ function checkColumns(table: Table, rows: RowDataPacket[]) {
 // MySQL wraps expressions and annotates literals with their character set.
 // The migration grammar allows only simple checks with numeric or date literals.
 function predicate(value: string) {
-  return value
-    .toLowerCase()
-    .replaceAll("`", "")
-    .replace(/_utf8(?:mb[34])?(?=')/g, "")
-    .replace(/\s+/g, "")
-    .replace(/^\((.*)\)$/, "$1");
+  return (
+    value
+      .toLowerCase()
+      .replaceAll("`", "")
+      // MySQL 8 can return escaped quotes around a charset-prefixed DATE.
+      .replace(
+        /(?:_(?:utf8(?:mb[34])?|latin1))?\\?'(\d{4}-\d{2}-\d{2})\\?'/g,
+        "'$1'",
+      )
+      .replace(/\s+/g, "")
+      .replace(/^\((.*)\)$/, "$1")
+  );
 }
 
 // Inspect live metadata, never the contents of owner tables. Batch across all
