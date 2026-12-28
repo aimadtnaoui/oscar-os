@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { join } from "node:path";
 import { createApp } from "../../server/src/app";
 import { hashPassword } from "../../server/src/owner/password";
-import { engines, isolatedDatabase } from "../isolated";
+import { closeBrowserServer, engines, isolatedDatabase } from "../isolated";
 
 export const test = base.extend<{
   annual: {
@@ -67,7 +67,7 @@ export const test = base.extend<{
       await use({ capture, origin: access.origin });
       expect(errors).toEqual([]);
     } finally {
-      await server[Symbol.asyncDispose]();
+      await closeBrowserServer(server);
       await isolated.close();
     }
   },

@@ -31,6 +31,22 @@ export async function checkAnnual(
     name: "اختبار",
     amount: "1100",
   };
+  const prior: Entry = {
+    kind: "gift",
+    id: randomUUID(),
+    amount: "101",
+    day,
+    name: "gift",
+  };
+  await save({ put: prior });
+  const colliding = {
+    initial: [goal, { ...goal, area: "life" as const, id: prior.id }],
+  };
+  expect((await post(colliding)).status).toBe(422);
+  expect((await open()).entries).toEqual([prior]);
+  await save({ remove: prior.id });
+  expect((await post(colliding)).status).toBe(422);
+  expect((await open()).entries).toEqual([]);
   await save({ initial: [goal] });
   const income: Entry = {
     id: randomUUID(),

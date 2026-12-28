@@ -1,3 +1,4 @@
+import type { balance } from "../../../shared/annual/money";
 import {
   kinds,
   type Entry,
@@ -13,7 +14,12 @@ export type Show = (
   defaults?: Partial<Entry>,
 ) => void;
 export type Save = (cmd: Change) => Promise<boolean>;
-export type Context = { book: Book; show: Show; inspect: (e: Entry) => void };
+export type Context = {
+  book: Book;
+  totals: ReturnType<typeof balance>;
+  show: Show;
+  inspect: (e: Entry) => void;
+};
 export const number = (n: bigint | number) => n.toLocaleString("en-US");
 export function units(v: string | bigint) {
   const n = BigInt(v),

@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { join } from "node:path";
 import { createApp } from "../../server/src/app";
 import { hashPassword } from "../../server/src/owner/password";
-import { engines, isolatedDatabase } from "../isolated";
+import { closeBrowserServer, engines, isolatedDatabase } from "../isolated";
 import { snapshot, shift } from "../../shared/discipline";
 
 test("records and corrects discipline across the dashboard, calendar and mobile editor", async ({
@@ -129,7 +129,7 @@ test("records and corrects discipline across the dashboard, calendar and mobile 
     ).toBe(320);
     expect(errors).toEqual([]);
   } finally {
-    await server[Symbol.asyncDispose]();
+    await closeBrowserServer(server);
     await isolated.close();
   }
 });

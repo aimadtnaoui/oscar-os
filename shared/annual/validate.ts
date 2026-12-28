@@ -220,4 +220,5 @@ export function validate(
     );
   }
   payslips(entries, year);
+  return totals;
 }

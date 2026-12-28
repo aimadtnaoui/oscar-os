@@ -179,3 +179,23 @@ it("describes upcoming and overdue alerts without inventing a day for month-only
   expect(timing("2028-03")).toBe("هذا الشهر");
   expect(alertTiming("2028-04", "2028-03-31")).toBe("الشهر المقبل");
 });
+
+it("compares the closing readings on both the first and last recorded days", () => {
+  const members = goal("members");
+  const rows: Entry[] = [
+    { id: "group", kind: "group", goal: members.id },
+    ...[10, 15, 19].map((count, i): Entry => ({
+      id: String(i),
+      kind: "reading",
+      ref: "group",
+      goal: members.id,
+      count,
+      day: i === 2 ? "2027-04-20" : "2027-04-12",
+    })),
+  ];
+  expect(memberships(rows, members, "2027-04")).toMatchObject({
+    growth: 4n,
+    total: 19n,
+    list: [{ growth: 4n }],
+  });
+});

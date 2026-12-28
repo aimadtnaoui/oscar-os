@@ -591,7 +591,7 @@ export function Dashboard(
 ) {
   const { context, settings, refresh } = props;
   const { book } = context;
-  const data = overview(book);
+  const data = overview(book, context.totals);
   return (
     <div className="smart">
       <SummaryPanel book={book} data={data} settings={settings} />

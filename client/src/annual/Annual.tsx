@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ChevronUp,
   ChevronDown,
@@ -92,12 +92,14 @@ export function Featured({
 }
 function Board({
   book,
+  totals,
   open,
   save,
   show,
   busy,
 }: {
   book: Book;
+  totals: Context["totals"];
   open: (g: Goal) => void;
   save: Save;
   show: Show;
@@ -105,7 +107,6 @@ function Board({
 }) {
   const [order, setOrder] = useState(false);
   const [issue, setIssue] = useState("");
-  const totals = balance(book.entries);
   const goals = book.entries
     .filter(isGoal)
     .sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity));
@@ -421,7 +422,8 @@ export function Annual({
       )}
     </div>
   );
-  if (!book) return <div className="annual">{notice}</div>;
+  const totals = useMemo(() => book && balance(book.entries), [book]);
+  if (!book || !totals) return <div className="annual">{notice}</div>;
   const goal = book.entries.filter(isGoal).find((g) => g.id === goalId);
   const show: Show = (kind, existing, g, defaults) => {
     api.clear();
@@ -443,6 +445,7 @@ export function Annual({
   };
   const context: Context = {
     book,
+    totals,
     show,
     inspect: (e) => {
       api.clear();
@@ -450,7 +453,7 @@ export function Annual({
     },
   };
   const modal = !!(draft || goal || view || history);
-  const negative = balance(book.entries).free < 0n;
+  const negative = totals.free < 0n;
   const warning = negative && (
     <p className="a-danger">
       الرصيد الحر سالب. التخصيصات الجديدة متوقفة حتى يتوفر رصيد كافٍ.
@@ -493,12 +496,13 @@ export function Annual({
       ) : (
         <Board
           book={book}
+          totals={totals}
           open={(g) => {
             api.clear();
             setGoalId(g.id);
           }}
           save={save}
-          busy={api.busy}
+          busy={api.busy || api.stale}
           show={show}
         />
       )}

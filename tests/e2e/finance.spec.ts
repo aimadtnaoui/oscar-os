@@ -27,7 +27,7 @@ test("cash, filters, reports and saved suggestions share one journal", async ({
     area: "finance",
     amount: "10000000",
   });
-  await add({
+  const team = await add({
     kind: "goal",
     mode: "team",
     name: "فريق العمل",
@@ -149,4 +149,43 @@ test("cash, filters, reports and saved suggestions share one journal", async ({
   await expect(ledger.locator("button")).toHaveCount(0);
   await button("النظرة العامة").click();
   await expect(page.locator(".a-cash")).toContainText("32,140.35");
+
+  // Another device paid the final salary in April after the contract ended.
+  // A background refresh must not give the open form that newer revision.
+  await button("تسجيل مصروف").click();
+  await drawer.locator("[name=name]").fill("مسودة");
+  await drawer.locator("[name=category]").fill("السفر");
+  await drawer.locator("[name=amount]").fill("20");
+  const current = await page.request.post(origin + "/api/annual", {
+    headers: { origin, "X-Oscar": "1" },
+    data: { year },
+  });
+  revision = bookSchema.parse(await current.json()).revision;
+  const staff = await add({
+    kind: "staff",
+    goal: team,
+    name: "موظف",
+    role: "اختبار",
+    day: "2027-03-01",
+    end: "2027-03-31",
+    due: 31,
+    amount: "300000",
+  });
+  await add({
+    kind: "salary",
+    goal: team,
+    ref: staff,
+    month: "2027-03",
+    day: "2027-04-02",
+    amount: "300000",
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(button("حفظ مصروف")).toBeDisabled();
+  await button("تحديث السجل قبل المتابعة").click();
+  await expect(page.locator(".a-cash")).toContainText("29,140.35");
+  await page.locator("summary").filter({ hasText: "الرواتب" }).click();
+  await page.getByLabel("إحصائيات الرواتب حسب الشهر").selectOption("2027-04");
+  await expect(page.getByText("المدفوع حسب تاريخ الدفع")).toContainText(
+    "3,000 درهم",
+  );
 });

@@ -264,3 +264,20 @@ it("keeps opening balances in trends but separates earned income, loan principal
   expect(annual.points).toHaveLength(5);
   expect(annual.points.at(-1)?.cash).toBe(b.cash);
 });
+
+it("preserves the closing team count when a later year begins", () => {
+  const team = { ...goal("team"), count: 1 };
+  const staff = payment("staff", "10000", {
+    goal: team.id,
+    day: "2027-12-15",
+    end: "2027-12-31",
+    due: 31,
+  });
+  const state = book([team, staff]);
+  expect(progress(team, state).value).toBe(0n);
+  expect(progress(team, { ...state, today: "2027-12-31" }).done).toBe(true);
+  expect(progress(team, { ...state, today: "2028-04-01" })).toMatchObject({
+    done: true,
+    value: 1n,
+  });
+});
