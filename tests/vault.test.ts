@@ -47,7 +47,12 @@ it("wraps one non-exportable key; recovery preserves old content and binds ciphe
   const restored = await recover(keys, code, next, kdf);
   expect(restored.keys.salt).not.toBe(keys.salt);
   expect(restored.keys.recoveryBox).toBe(keys.recoveryBox);
-  const reopened = await unlock(restored.keys, next, kdf);
+  const { master: reopened, grant } = await unlock(restored.keys, next, kdf);
+  expect(grant).toBe(restored.grant);
+  expect(restored.keys.accessHash).not.toBe(keys.accessHash);
+  expect(JSON.stringify(restored.keys)).not.toContain(grant);
+  expect(JSON.stringify(restored.keys)).not.toContain(restored.resetGrant);
+  await expect(unlock(restored.keys, pass, kdf)).rejects.toThrow();
   expect(await decryptItem(reopened, item)).toEqual(value);
   await expect(
     decryptItem(master, { ...item, id: crypto.randomUUID() }),

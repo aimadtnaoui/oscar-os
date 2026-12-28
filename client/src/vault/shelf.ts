@@ -2,6 +2,8 @@ import {
   documentSchema,
   maxFile,
   recordKey,
+  recordBytes,
+  recordLimit,
   type Doc,
   type Media,
   type Of,
@@ -25,6 +27,7 @@ export async function api(path: string, init?: RequestInit) {
     ...init,
   });
   if (!response.ok) {
+    if (response.status === 412) window.dispatchEvent(new Event("vault-stale"));
     if (response.status === 401)
       window.dispatchEvent(new Event("oscar-expired"));
     throw new Problem(
@@ -39,6 +42,7 @@ export const putFile = async (
   body: Blob,
   id: string = crypto.randomUUID(),
   signal?: AbortSignal,
+  authorization?: string,
 ) => {
   if (body.size > maxFile || !body.size)
     throw new Problem("يجب أن يكون حجم الملف بين بايت واحد و50 MB.");
@@ -46,7 +50,11 @@ export const putFile = async (
     method: "PUT",
     body,
     ...(signal ? { signal } : {}),
-    headers: { "Content-Type": "application/octet-stream", "X-Oscar": "1" },
+    headers: {
+      "Content-Type": "application/octet-stream",
+      "X-Oscar": "1",
+      ...(authorization ? { Authorization: authorization } : {}),
+    },
   });
   return id;
 };
@@ -55,10 +63,13 @@ export const message = (error: unknown) =>
     ? error.message
     : "تعذّر إتمام العملية. تحقق من الاتصال والملف.";
 type Pending = { doc: Doc; request: string };
-// One queue for the five shelves. Only encrypted envelopes ever enter it for SECURITY.
+// SECURITY keeps its own short-lived state and never enters the autosave queue.
+const tooLarge =
+  "لم يتم حفظ قصة الشهر والكولاج. تجاوز الحجم 256 KiB. النص محفوظ مؤقتًا في هذه الصفحة.";
+
 export class Shelf {
   rows = new Map<string, Stored>();
-  loaded = new Set<Section>();
+  loaded = new Set<Section>(["security"]);
   private loading = new Set<Section>();
   private pending = new Map<string, Pending>();
   private timer?: number;
@@ -145,19 +156,23 @@ export class Shelf {
     this.pending.set(key, { doc, request: crypto.randomUUID() });
     this.saved = false;
     clearTimeout(this.timer);
+    if (doc.kind === "story" && this.saveError === tooLarge)
+      this.saveError = "";
     if (!this.saveError) this.timer = window.setTimeout(this.flush, 500);
     this.notify();
   };
   private async send({ doc, request }: Pending) {
     const key = recordKey(doc);
     const revision = this.rows.get(key)?.revision ?? 0;
+    if (recordBytes(doc) > recordLimit(doc))
+      throw new Problem(
+        doc.kind === "story"
+          ? tooLarge
+          : "تجاوز السجل 65 كيلوبايت. قلّل النص أو المرفقات قبل إعادة الحفظ.",
+      );
     if (!documentSchema.safeParse(doc).success)
       throw new Problem("راجع طول النص والروابط وعدد المرفقات قبل الحفظ.");
     const body = JSON.stringify({ doc, request, revision });
-    if (new TextEncoder().encode(JSON.stringify(doc)).length > 65000)
-      throw new Problem(
-        "تجاوز السجل 65 كيلوبايت. قلّل النص أو المرفقات قبل إعادة الحفظ.",
-      );
     const response = await api("", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Oscar": "1" },
@@ -185,11 +200,6 @@ export class Shelf {
       this.notify();
     }
   };
-  async seal(doc: Of<"secret"> | Of<"keys">) {
-    await this.send({ doc, request: crypto.randomUUID() });
-    this.saved = true;
-    this.notify();
-  }
   async task(label: string, work: () => Promise<void>) {
     if (this.activity) return;
     this.error = "";

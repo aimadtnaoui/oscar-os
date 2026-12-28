@@ -63,39 +63,76 @@ async function open(k: CryptoKey, purpose: string, box: Bytes) {
   );
 }
 type Kdf = typeof derive;
+// A separate random capability accompanies the master inside each authenticated
+// envelope. Only a digest of that capability is persisted for API authorization.
+async function envelope(
+  k: CryptoKey,
+  role: "password" | "recovery",
+  master: Bytes,
+) {
+  const bytes = random(64);
+  bytes.set(master);
+  try {
+    const grant = base64(bytes.subarray(32));
+    const hash = Array.from(
+      new Uint8Array(await crypto.subtle.digest("SHA-256", bytes.subarray(32))),
+      (n) => n.toString(16).padStart(2, "0"),
+    ).join("");
+    return {
+      grant,
+      hash,
+      box: base64(await seal(k, "keys-v2/" + role, bytes)),
+    };
+  } finally {
+    bytes.fill(0);
+  }
+}
 async function wrap(master: Bytes, password: string, kdf: Kdf) {
   const salt = random(16);
+  const { grant, hash, box } = await envelope(
+    await kdf(password, salt),
+    "password",
+    master,
+  );
   return {
-    salt: base64(salt),
-    passwordBox: base64(
-      await seal(await kdf(password, salt), "password", master),
-    ),
+    grant,
+    fields: { salt: base64(salt), passwordBox: box, accessHash: hash },
   };
 }
 export async function setup(password: string, kdf = derive) {
   const master = random(32),
     recovery = random(32);
   try {
+    const { grant, fields } = await wrap(master, password, kdf);
+    const reset = await envelope(await key(recovery), "recovery", master);
     const keys: Of<"keys"> = {
       kind: "keys",
-      version: 1,
-      ...(await wrap(master, password, kdf)),
-      recoveryBox: base64(await seal(await key(recovery), "recovery", master)),
+      version: 2,
+      ...fields,
+      recoveryBox: reset.box,
+      recoveryHash: reset.hash,
     };
-    return { keys, code: base64(recovery), master: await key(master) };
+    return { keys, grant, code: base64(recovery), master: await key(master) };
   } finally {
     master.fill(0);
     recovery.fill(0);
   }
 }
 export async function unlock(keys: Of<"keys">, password: string, kdf = derive) {
-  return importAndClear(
-    await open(
-      await kdf(password, decode(keys.salt)),
-      "password",
-      decode(keys.passwordBox),
-    ),
+  const bytes = await open(
+    await kdf(password, decode(keys.salt)),
+    "keys-v2/password",
+    decode(keys.passwordBox),
   );
+  try {
+    if (bytes.length !== 64) throw Error();
+    return {
+      master: await key(bytes.subarray(0, 32)),
+      grant: base64(bytes.subarray(32)),
+    };
+  } finally {
+    bytes.fill(0);
+  }
 }
 export async function recover(
   keys: Of<"keys">,
@@ -103,18 +140,23 @@ export async function recover(
   password: string,
   kdf = derive,
 ) {
-  const master = await open(
+  const bytes = await open(
     await importAndClear(decode(code.trim())),
-    "recovery",
+    "keys-v2/recovery",
     decode(keys.recoveryBox),
   );
   try {
+    if (bytes.length !== 64) throw Error();
+    const master = bytes.subarray(0, 32);
+    const { grant, fields } = await wrap(master, password, kdf);
     return {
-      keys: { ...keys, ...(await wrap(master, password, kdf)) },
+      keys: { ...keys, ...fields },
       master: await key(master),
+      grant,
+      resetGrant: base64(bytes.subarray(32)),
     };
   } finally {
-    master.fill(0);
+    bytes.fill(0);
   }
 }
 export async function encryptItem(

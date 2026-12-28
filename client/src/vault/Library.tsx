@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Bold, Heading, Italic, Printer, Plus, ImagePlus } from "lucide-react";
 import { localDay } from "../../../shared/discipline";
-import { recordKey, type Of } from "../../../shared/vault";
+import {
+  recordKey,
+  recordBytes,
+  storyLimit,
+  type Of,
+} from "../../../shared/vault";
 import { Collage } from "./Collage";
 import { renderArt } from "./art";
 import { Files, Photo, Picker, imageTypes, picture } from "./media";
@@ -43,6 +48,7 @@ function Prose({ text }: { text: string }) {
 function Writer({ s, doc }: { s: Shelf; doc: Of<"story"> }) {
   const [read, toggle] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  const bytes = recordBytes(doc);
   const update = (story: string) => s.change({ ...doc, story });
   function mark(prefix: string) {
     const el = input.current!;
@@ -90,10 +96,25 @@ function Writer({ s, doc }: { s: Shelf; doc: Of<"story"> }) {
           spellCheck={false}
           aria-label="قصة الشهر"
           value={doc.story}
-          maxLength={48000}
+          aria-invalid={bytes > storyLimit}
           placeholder="اكتب قصة هذا الشهر…"
           onChange={(e) => update(e.target.value)}
         />
+      )}
+      {bytes > storyLimit ? (
+        <p role="alert">
+          لم تُحفظ قصة الشهر. حجم النص والكولاج معًا{" "}
+          {bytes.toLocaleString("en-US")} بايت، والحد{" "}
+          {storyLimit.toLocaleString("en-US")} بايت. النص باقٍ هنا. اختصره أو قلّل
+          عناصر اللوحة قبل المغادرة.
+        </p>
+      ) : (
+        bytes > storyLimit * 0.8 && (
+          <small>
+            المتبقي للقصة والكولاج{" "}
+            {(storyLimit - bytes).toLocaleString("en-US")} بايت
+          </small>
+        )
       )}
       <Collage s={s} doc={doc} />
     </>

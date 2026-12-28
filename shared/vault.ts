@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+// Count the persisted JSON, including escaped characters, filenames and geometry.
+export const storyLimit = 256 * 1024;
+export const recordLimit = (d: Doc) =>
+  d.kind === "story" ? storyLimit : 65000;
+export const recordBytes = (d: Doc) =>
+  new TextEncoder().encode(JSON.stringify(d)).length;
 export const capacity = 40_000_000_000;
 export const maxFile = 50_000_000;
 export const sections = z.enum([
@@ -81,7 +87,7 @@ export const documentSchema = z.discriminatedUnion("kind", [
     kind: z.literal("story"),
     year: year.min(2024),
     month: z.int().min(1).max(12),
-    story: z.string().max(48000),
+    story: z.string().max(storyLimit),
     ...art,
   }),
   z.strictObject({
@@ -114,10 +120,12 @@ export const documentSchema = z.discriminatedUnion("kind", [
   }),
   z.strictObject({
     kind: z.literal("keys"),
-    version: z.literal(1),
+    version: z.literal(2),
     salt: z.string().regex(/^[A-Za-z0-9+/]{22}==$/),
-    passwordBox: cipher.length(80),
-    recoveryBox: cipher.length(80),
+    passwordBox: cipher.length(124),
+    recoveryBox: cipher.length(124),
+    accessHash: z.string().regex(/^[0-9a-f]{64}$/),
+    recoveryHash: z.string().regex(/^[0-9a-f]{64}$/),
   }),
   z.strictObject({ kind: z.literal("secret"), id: uuid, box: cipher }),
 ]);

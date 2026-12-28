@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { Router, type Request } from "express";
 import { ZodError } from "zod";
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
@@ -5,6 +6,7 @@ import {
   capacity,
   documentSchema,
   recordKey,
+  recordLimit,
   saveInput,
   section,
   sections,
@@ -67,7 +69,8 @@ async function validateLinks(c: PoolConnection, d: Doc) {
   );
 }
 
-const columns = "payload,revision,CAST(created_at AS CHAR) AS created";
+const columns =
+  "CAST(payload AS CHAR CHARACTER SET utf8mb4) AS payload,revision,CAST(created_at AS CHAR) AS created";
 // MariaDB JSON_VALID columns may be decoded by mysql2 before we see them.
 function unpack(row: RowDataPacket) {
   return {
@@ -76,6 +79,55 @@ function unpack(row: RowDataPacket) {
     ),
     revision: row.revision,
     created: row.created,
+  };
+}
+async function currentKeys(c: PoolConnection, lock = false) {
+  const [row] = await query(
+    c,
+    "SELECT " +
+      columns +
+      " FROM vault_records WHERE record_key='keys'" +
+      (lock ? " FOR UPDATE" : ""),
+  );
+  if (!row) return null;
+  const { doc, revision } = unpack(row);
+  requireVault(doc.kind === "keys", 503);
+  return { doc, revision };
+}
+type Keys = NonNullable<Awaited<ReturnType<typeof currentKeys>>>;
+function authorize(req: Request, keys: Keys | null, recovery = false) {
+  const match = /^Vault ([1-9]\d*)\.([A-Za-z0-9+/]{43}=)$/.exec(
+    req.get("authorization") ?? "",
+  );
+  requireVault(keys && match && String(keys.revision) === match[1], 412);
+  const proof = createHash("sha256")
+    .update(Buffer.from(match[2]!, "base64"))
+    .digest();
+  const expected = recovery ? keys.doc.recoveryHash : keys.doc.accessHash;
+  requireVault(timingSafeEqual(proof, Buffer.from(expected, "hex")), 412);
+}
+function decodePage(rows: RowDataPacket[], group: string) {
+  const damaged: string[] = [];
+  const valid = [];
+  for (const row of rows) {
+    try {
+      const entry = unpack(row);
+      requireVault(
+        recordKey(entry.doc) === row.record_key && section(entry.doc) === group,
+        503,
+      );
+      valid.push(entry);
+    } catch (error) {
+      // Trust only the primary key for a damage notice, never the broken payload.
+      if (group !== "security" || !row.record_key.startsWith("secret-"))
+        throw error;
+      damaged.push(row.record_key.slice(7));
+    }
+  }
+  return {
+    rows: valid,
+    damaged,
+    next: rows.length === 64 ? rows.at(-1)!.record_key : null,
   };
 }
 export function vaultRoutes(
@@ -140,6 +192,27 @@ export function vaultRoutes(
     );
     next();
   });
+  api.get("/security/keys", async (_, res) => {
+    const keys = await read(async (c) => {
+      const current = await currentKeys(c);
+      if (!current)
+        requireVault(
+          !(
+            await query(
+              c,
+              "SELECT 1 FROM vault_records WHERE section_name='security' LIMIT 1",
+            )
+          ).length,
+          503,
+        );
+      return current;
+    });
+    res.json(keys);
+  });
+  api.get("/security/status", async (req, res) => {
+    authorize(req, await read((c) => currentKeys(c)));
+    res.status(204).end();
+  });
   api.get("/usage", async (_, res) =>
     res.json(await usage(root, await read(used))),
   );
@@ -149,15 +222,20 @@ export function vaultRoutes(
       query(c, "SELECT * FROM vault_files WHERE file_id=?", [id]),
     );
     requireVault(file, 404);
+    if (file.media === "sealed")
+      authorize(req, await read((c) => currentKeys(c)));
     await deliver(res, root, file);
   });
   let uploading = false;
   api.put("/files/:media/:id", async (req, res) => {
+    if (req.params.media === "sealed")
+      authorize(req, await read((c) => currentKeys(c)));
     requireVault(!uploading, 429);
     uploading = true;
     try {
       const data = await receive(req, root, await read(used));
       await commit(token(req)!, async (c) => {
+        if (data.media === "sealed") authorize(req, await currentKeys(c, true));
         requireVault((await used(c)) + data.bytes <= capacity, 507);
         await c.execute(
           "INSERT INTO vault_files(file_id,relative_path,media,byte_count,digest) VALUES(?,?,?,?,?)",
@@ -175,27 +253,27 @@ export function vaultRoutes(
     const group = sections.parse(req.params.section);
     const after = String(req.query.after ?? "");
     requireVault(/^[a-z0-9-]{0,96}$/.test(after));
-    const rows = await read((c) =>
-      query(
+    const rows = await read(async (c) => {
+      const data = await query(
         c,
         "SELECT record_key," +
           columns +
-          " FROM vault_records WHERE section_name=? AND record_key>? ORDER BY record_key LIMIT 64",
+          " FROM vault_records WHERE section_name=? AND record_key>? AND record_key<>'keys' ORDER BY record_key LIMIT 64",
         [group, after],
-      ),
-    );
-    res.json({
-      rows: rows.map(unpack),
-      next: rows.length === 64 ? rows.at(-1)!.record_key : null,
+      );
+      if (group === "security") authorize(req, await currentKeys(c));
+      return data;
     });
+    res.json(decodePage(rows, group));
   });
   api.post("/", async (req, res) => {
     requireVault(req.is("application/json"), 415);
     const { doc, revision, request } = saveInput.parse(req.body);
     const key = recordKey(doc),
       payload = JSON.stringify(doc);
-    requireVault(Buffer.byteLength(payload) <= 65000, 413);
+    requireVault(Buffer.byteLength(payload) <= recordLimit(doc), 413);
     const saved = await commit(token(req)!, async (c) => {
+      if (doc.kind === "secret") authorize(req, await currentKeys(c, true));
       const [old] = await query(
         c,
         "SELECT request_key," +
@@ -203,28 +281,26 @@ export function vaultRoutes(
           " FROM vault_records WHERE record_key=? FOR UPDATE",
         [key],
       );
+      if (doc.kind === "keys" && old) {
+        const previous = unpack(old);
+        requireVault(previous.doc.kind === "keys", 503);
+        authorize(
+          req,
+          { doc: previous.doc, revision: previous.revision },
+          true,
+        );
+        requireVault(
+          previous.doc.recoveryBox === doc.recoveryBox &&
+            previous.doc.recoveryHash === doc.recoveryHash &&
+            previous.doc.accessHash !== doc.accessHash,
+          409,
+        );
+      }
       if (old?.request_key === request) {
         requireVault(JSON.stringify(unpack(old).doc) === payload, 409);
         return unpack(old);
       }
       requireVault((old?.revision ?? 0) === revision, 409);
-      if (doc.kind === "keys" && old) {
-        const prev = unpack(old).doc;
-        requireVault(
-          prev.kind === "keys" && prev.recoveryBox === doc.recoveryBox,
-          409,
-        );
-      }
-      if (doc.kind === "secret")
-        requireVault(
-          (
-            await query(
-              c,
-              "SELECT 1 FROM vault_records WHERE record_key='keys'",
-            )
-          ).length,
-          409,
-        );
       await validateLinks(c, doc);
       if (old)
         await c.execute(
