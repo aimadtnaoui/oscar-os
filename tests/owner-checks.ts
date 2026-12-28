@@ -1,3 +1,4 @@
+import { checkTransition } from "./transition-checks";
 import { checkAnnual } from "./annual-checks";
 import { checkDiscipline } from "./discipline-checks";
 import { randomBytes } from "node:crypto";
@@ -115,7 +116,15 @@ export async function checkOwner({
     expect(next.years).toEqual([2027, 2028]);
     expect(next.settings.activeYear).toBe(2028);
     const nextBook = await (await send("annual", { year: 2028 })).json();
-    expect(nextBook.entries).toEqual([]);
+    expect(nextBook.entries).toEqual([
+      {
+        kind: "opening",
+        id: "opening",
+        day: "2028-01-01",
+        amount: "350",
+        carriedFrom: 2027,
+      },
+    ]);
     expect(nextBook.catalog.sources).toContain("one-time");
     expect((await send("discipline", { year: 2027 })).status).toBe(409);
     const carried = await (await send("discipline", { year: 2028 })).json();
@@ -141,6 +150,8 @@ export async function checkOwner({
     expect(await (await send("session")).json()).toBeNull();
     cookie = relogin.headers.get("set-cookie")!.split(";")[0]!;
     expect(cookie === prior).toBe(false);
+    day = "2028-03-02";
+    await checkTransition(send, workspace.parse(persisted).settings);
     expect((await send("logout", {})).status).toBe(204);
     expect((await send("annual/image/" + photoKey)).status).toBe(404);
     expect(await (await send("session")).json()).toBeNull();

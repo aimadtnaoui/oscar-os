@@ -90,7 +90,12 @@ export function balance(rows: Entry[]) {
         cash -= n;
         spent += n;
     }
-    ledger.push({ entry: e, cash, debt, delta: cash - before });
+    ledger.push({
+      entry: e,
+      cash,
+      debt,
+      delta: e.kind === "opening" ? 0n : cash - before,
+    });
   }
   return {
     ledger,
@@ -124,6 +129,22 @@ export function payslips(rows: Entry[], year: number) {
     const payments = list.filter(
       (e) => e.kind === "salary" || e.kind === "advance",
     );
+    for (const prior of staff.arrears ?? []) {
+      const total = BigInt(prior.total);
+      const paid =
+        BigInt(prior.paid) +
+        sum(payments.filter((e) => e.month === prior.month));
+      check(paid <= total, "الدفعات تتجاوز المتبقي من راتب سنة سابقة.");
+      result.push({
+        staff,
+        month: prior.month,
+        due: prior.due,
+        total,
+        paid,
+        left: total - paid,
+        advance: BigInt(prior.advance),
+      });
+    }
     for (let m = 1; m <= 12; m++) {
       const month = year + "-" + String(m).padStart(2, "0");
       const length = new Date(Date.UTC(year, m, 0)).getUTCDate();

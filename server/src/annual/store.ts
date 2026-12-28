@@ -20,7 +20,8 @@ import {
   type Prior,
   type RequestBody,
 } from "../../../shared/annual/model.js";
-import { balance } from "../../../shared/annual/money.js";
+import { checkTeamRemoval, nextYear } from "./transition.js";
+import { balance, cashKinds } from "../../../shared/annual/money.js";
 import { validate } from "../../../shared/annual/validate.js";
 import { sessions, settings } from "../owner/schema.js";
 import type { OwnerAccess } from "../owner/routes.js";
@@ -34,18 +35,10 @@ type State = {
   removed: Set<string>;
   history: Prior[];
 };
-async function read(
-  c: PoolConnection,
-  year: number,
-  history?: string,
-): Promise<State> {
-  const [rows] = await c.execute<RowDataPacket[]>(
-    `SELECT c.id,CAST(c.recorded_at AS CHAR) AS stamp,
+const selectEntries = `SELECT c.year_number,c.id,CAST(c.recorded_at AS CHAR) AS stamp,
  e.entity_key,e.entry_type,e.goal_key,CAST(e.event_day AS CHAR) AS day,e.amount_centimes,e.details,e.removed
- FROM annual_changes c JOIN annual_entries e ON c.id=e.change_id
- WHERE c.year_number=? ORDER BY c.id,e.entity_key`,
-    [year],
-  );
+ FROM annual_changes c JOIN annual_entries e ON c.id=e.change_id`;
+function decode(rows: RowDataPacket[], history?: string): State {
   const current = new Map<string, Entry>();
   const removed = new Set<string>();
   const versions: Prior[] = [];
@@ -86,6 +79,37 @@ async function read(
     history: versions,
   };
 }
+// The owner row lock serializes corrections across years. A previous-year
+// correction must invalidate even a form opened in an otherwise empty year.
+async function journal(c: PoolConnection, year: number, writing: boolean) {
+  // No earlier goals, pins, habits, group readings or allocations are copied.
+  const kinds = [...cashKinds, "legacy", "staff", "wage"];
+  const [rows] = await c.execute<RowDataPacket[]>(
+    selectEntries +
+      ` WHERE c.year_number${writing ? ">=" : "="}?
+         OR (c.year_number<? AND e.entry_type IN (${kinds.map(() => "?").join(",")}))
+        ORDER BY c.id,e.entity_key`,
+    [year, year, ...kinds],
+  );
+  const groups = new Map<number, RowDataPacket[]>();
+  for (const row of rows) {
+    const group = groups.get(row.year_number) ?? [];
+    group.push(row);
+    groups.set(row.year_number, group);
+  }
+  const state = decode(groups.get(year) ?? []);
+  state.revision = rows.findLast((row) => row.year_number <= year)?.id ?? 0;
+  if (year > firstYear) {
+    let entries = decode(groups.get(firstYear) ?? []).entries;
+    for (let y = firstYear + 1; y <= year; y++) {
+      const local =
+        y === year ? state.entries : decode(groups.get(y) ?? []).entries;
+      entries = nextYear(entries, y, local);
+    }
+    state.entries = entries;
+  }
+  return { state, groups };
+}
 function edits(state: State, cmd: Write): Entry[] {
   if ("label" in cmd) return [];
   const { entries, removed } = state;
@@ -125,6 +149,7 @@ function edits(state: State, cmd: Write): Entry[] {
   }
   const id = "put" in cmd ? cmd.put.id : cmd.remove;
   const old = entries.find((e) => e.id === id);
+  check(!old?.carriedFrom, "السجل منقول تلقائيًا. عدّل الأصل في سنته.");
   check(!removed.has(id), "السجل محذوف.");
   if ("remove" in cmd) {
     check(old, "السجل غير موجود.");
@@ -133,11 +158,16 @@ function edits(state: State, cmd: Write): Entry[] {
     return [old];
   }
   const e = cmd.put;
-  if (cmd.year === firstYear && e.kind === "opening")
+  if (e.kind === "opening") {
+    check(
+      cmd.year === firstYear,
+      "يُحسب الرصيد الافتتاحي من السنة السابقة تلقائيًا.",
+    );
     check(
       e.amount === "0" || (old && old.amount === e.amount),
       "الرصيد الافتتاحي للسنة الأولى صفر.",
     );
+  }
   check(
     !old || (old.kind === e.kind && old.mode === e.mode && old.goal === e.goal),
     "لا يمكن تغيير نوع سجل موجود أو نقله.",
@@ -190,7 +220,7 @@ function preference(cmd: Write): LabelChange | undefined {
 
 async function write(
   c: PoolConnection,
-  state: State,
+  { state, groups }: Awaited<ReturnType<typeof journal>>,
   cmd: Write,
   today: string,
 ) {
@@ -226,15 +256,14 @@ async function write(
   }
   const retired = new Set(state.removed);
   if (removing) retired.add(cmd.remove);
-  const values = [...next.values()].map((e) =>
-    retired.has(e.id) && isGoal(e) ? { ...e, area: "life" as const } : e,
-  );
+  const values = [...next.values()];
   const after = validate(
     values,
     cmd.year,
     today,
     put,
     state.entries.find((e) => e.id === put?.id),
+    { retired, existing: state.entries },
   );
   // Correcting a release can increase the amount held just like a new allocation.
   check(
@@ -243,6 +272,20 @@ async function write(
   );
   for (const [id, n] of after.reserved)
     check(!n || !retired.has(id), "التصحيح سيعيد تخصيصًا لهدف محذوف.");
+  // A correction cannot orphan or overpay a later debt or salary. Check
+  // subsequent books under the same lock before writing any journal rows.
+  const last = Math.max(cmd.year, ...groups.keys());
+  let latest = values;
+  for (let y = cmd.year + 1; y <= last; y++) {
+    const future = decode(groups.get(y) ?? []);
+    latest = nextYear(latest, y, future.entries);
+    validate(latest, y, today, undefined, undefined, {
+      retired: future.removed,
+      existing: future.entries,
+    });
+  }
+  if (removing && changes[0]?.mode === "team")
+    checkTeamRemoval(values, cmd.remove, today, latest, last);
   const [result] = await c.execute<ResultSetHeader>(
     "INSERT INTO annual_changes(year_number,request_key,payload_hash) VALUES(?,?,?)",
     [cmd.year, cmd.request, hash],
@@ -325,7 +368,11 @@ export function annual(access: OwnerAccess, key: string, input: RequestBody) {
         );
         const list = [];
         for (const row of years) {
-          const past = await read(c, row.year_number);
+          const [records] = await c.execute<RowDataPacket[]>(
+            selectEntries + " WHERE c.year_number=? ORDER BY c.id,e.entity_key",
+            [row.year_number],
+          );
+          const past = decode(records);
           const setups = past.entries.filter((e) => e.mode === "setup");
           list.push({
             year: row.year_number,
@@ -336,15 +383,19 @@ export function annual(access: OwnerAccess, key: string, input: RequestBody) {
         }
         return list;
       }
-      let state = await read(
-        c,
-        year,
-        "history" in input ? input.history : undefined,
-      );
-      if ("history" in input) return state.history;
+      if ("history" in input) {
+        const [records] = await c.execute<RowDataPacket[]>(
+          selectEntries +
+            " WHERE c.year_number=? AND e.entity_key=? ORDER BY c.id",
+          [year, input.history],
+        );
+        return decode(records, input.history).history;
+      }
+      const books = await journal(c, year, "request" in input);
+      let { state } = books;
       if ("request" in input) {
-        if ((await write(c, state, input, today)) === "stale") return "stale";
-        state = await read(c, year);
+        if ((await write(c, books, input, today)) === "stale") return "stale";
+        state = (await journal(c, year, false)).state;
       }
       return {
         year,
@@ -352,7 +403,9 @@ export function annual(access: OwnerAccess, key: string, input: RequestBody) {
         pins: state.pins?.filter((id) => !state.removed.has(id)),
         catalog: await catalog(c),
         refreshMs: untilTomorrow(now),
-        entries: state.entries.filter((e) => !state.removed.has(e.id)),
+        entries: state.entries.filter(
+          (e) => e.carriedFrom || !state.removed.has(e.id),
+        ),
         initialized: state.initialized,
         revision: state.revision,
       };

@@ -351,7 +351,15 @@ export function EntryForm({
             onChange={(e) => setMode(e.target.value as Mode)}
           >
             {Object.entries(modes).map(([a, b]) => (
-              <option key={a} value={a}>
+              <option
+                key={a}
+                value={a}
+                disabled={
+                  a === "income" &&
+                  !original &&
+                  entries.some((e) => e.mode === "income")
+                }
+              >
                 {b}
               </option>
             ))}
