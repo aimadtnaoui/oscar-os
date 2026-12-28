@@ -1,3 +1,5 @@
+import { annual, privatePhoto } from "../annual/store.js";
+import { input, Rule } from "../../../shared/annual/model.js";
 import { disciplineRequest } from "../../../shared/discipline.js";
 import { discipline } from "../discipline/store.js";
 import { createHmac, randomBytes } from "node:crypto";
@@ -65,7 +67,7 @@ export function ownerRoutes(access?: OwnerAccess) {
   const invalid = (res: Response) => reject(res, 400, "INVALID_REQUEST");
   let busy = false;
   routes.use(
-    ["/login", "/logout", "/settings", "/years", "/discipline"],
+    ["/login", "/logout", "/settings", "/years", "/discipline", "/annual"],
     (req, res, next) => {
       if (req.method === "GET" || req.method === "HEAD") return next();
       if (!access) return unavailable(res);
@@ -138,6 +140,40 @@ export function ownerRoutes(access?: OwnerAccess) {
     res.json(result);
   });
 
+  routes.post("/annual", async (req, res) => {
+    const key = token(req);
+    if (!key || !access) return reject(res, 401, "AUTH_REQUIRED");
+    const parsed = input.safeParse(req.body);
+    if (!parsed.success) return invalid(res);
+    try {
+      const result = await annual(access, key, parsed.data);
+      if (result === "auth") return reject(res, 401, "AUTH_REQUIRED");
+      if (result === "year" || result === "stale")
+        return reject(res, 409, result);
+      res.json(result);
+    } catch (error) {
+      if (error instanceof Rule) {
+        res.status(422).json({ message: error.message });
+        return;
+      }
+      throw error;
+    }
+  });
+  routes.get("/annual/image/:id", async (req, res) => {
+    const key = token(req);
+    if (!key || !access) return reject(res, 401, "AUTH_REQUIRED");
+    const photo = z.uuidv4().safeParse(req.params.id);
+    if (!photo.success) return invalid(res);
+    const bytes = await privatePhoto(access, key, photo.data);
+    if (!bytes) return reject(res, 404, "NOT_FOUND");
+    res
+      .set({
+        "Content-Type": "image/jpeg",
+        "Cache-Control": "private, no-store",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+      })
+      .send(bytes);
+  });
   routes.put("/settings", save);
   routes.post("/years", save);
   async function save(req: Request, res: Response) {

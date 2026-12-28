@@ -32,6 +32,7 @@ export function createApi(ready: ReadinessCheck, access?: OwnerAccess) {
     res.set("Cache-Control", "no-store");
     next();
   });
+  api.use("/annual", express.json({ limit: "1mb", inflate: false }));
   api.use(express.json({ limit: "4kb", inflate: false }));
   api.get("/health", (_req, res) => {
     res.json({ status: "ok" } satisfies Health);
