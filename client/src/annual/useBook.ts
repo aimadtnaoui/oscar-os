@@ -48,11 +48,28 @@ export function useBook(year: number, refresh: () => Promise<void>) {
           return false;
         }
         if (!response.ok) throw new Error();
-        setBook(bookSchema.parse(await response.json()));
+        const current = bookSchema.parse(await response.json());
+        // A background read must not silently rebase an open form onto
+        // someone else's newer revision. Only an explicit reload closes it.
+        if (
+          !change &&
+          revision !== undefined &&
+          revision !== current.revision
+        ) {
+          setStale(true);
+          return false;
+        }
+        setBook(current);
         setStale(false);
         if (change) {
           setSaved(true);
-          channel.current?.postMessage(year);
+          if (channel.current) channel.current.postMessage(year);
+          else if ("BroadcastChannel" in window) {
+            // The user may have navigated away while the write was committing.
+            const notice = new BroadcastChannel("oscar-annual");
+            notice.postMessage(year);
+            notice.close();
+          }
         }
         return true;
       } catch {
@@ -82,9 +99,20 @@ export function useBook(year: number, refresh: () => Promise<void>) {
     };
   }, [year, sync]);
   useEffect(() => {
-    if (!book?.refreshMs) return;
-    const timer = setTimeout(() => void sync(), book.refreshMs);
-    return () => clearTimeout(timer);
+    if (!book) return;
+    const update = () => {
+      if (!document.hidden) void sync(undefined, book.revision);
+    };
+    const timer = book.refreshMs
+      ? setTimeout(update, book.refreshMs)
+      : undefined;
+    document.addEventListener("visibilitychange", update);
+    window.addEventListener("online", update);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", update);
+      window.removeEventListener("online", update);
+    };
   }, [book, sync]);
   useEffect(() => {
     if (!saved) return;

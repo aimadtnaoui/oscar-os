@@ -61,6 +61,23 @@ function checkColumns(table: Table, rows: RowDataPacket[]) {
   }
 }
 
+// MySQL wraps expressions and annotates literals with their character set.
+// The migration grammar allows only simple checks with numeric or date literals.
+function predicate(value: string) {
+  return (
+    value
+      .toLowerCase()
+      .replaceAll("`", "")
+      // MySQL 8 can return escaped quotes around a charset-prefixed DATE.
+      .replace(
+        /(?:_(?:utf8(?:mb[34])?|latin1))?\\?'(\d{4}-\d{2}-\d{2})\\?'/g,
+        "'$1'",
+      )
+      .replace(/\s+/g, "")
+      .replace(/^\((.*)\)$/, "$1")
+  );
+}
+
 // Inspect live metadata, never the contents of owner tables. Batch across all
 // tables so readiness is independent of the number of migration files.
 export async function inspectSchema(
@@ -70,7 +87,7 @@ export async function inspectSchema(
 ) {
   const tables = await select(
     c,
-    `SELECT TABLE_NAME AS tbl, ENGINE AS engine, TABLE_TYPE AS kind
+    `SELECT TABLE_NAME AS tbl, ENGINE AS engine, TABLE_TYPE AS kind, VERSION() LIKE '%MariaDB%' AS maria
     FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()`,
   );
   if (!tables.length && allowEmpty && files.length === 0) return false;
@@ -115,8 +132,14 @@ export async function inspectSchema(
   if (unsafeReferences.length) incompatible();
   const checks = await select(
     c,
-    `SELECT TABLE_NAME AS tbl FROM information_schema.TABLE_CONSTRAINTS
-    WHERE TABLE_SCHEMA=DATABASE() AND CONSTRAINT_TYPE='CHECK'`,
+    Number(tables[0]?.maria)
+      ? `SELECT TABLE_NAME AS tbl, CHECK_CLAUSE AS expression_text FROM information_schema.CHECK_CONSTRAINTS
+        WHERE CONSTRAINT_SCHEMA=DATABASE()`
+      : `SELECT t.TABLE_NAME AS tbl, c.CHECK_CLAUSE AS expression_text
+        FROM information_schema.TABLE_CONSTRAINTS t
+        JOIN information_schema.CHECK_CONSTRAINTS c
+          ON c.CONSTRAINT_SCHEMA=t.CONSTRAINT_SCHEMA AND c.CONSTRAINT_NAME=t.CONSTRAINT_NAME
+        WHERE t.TABLE_SCHEMA=DATABASE() AND t.CONSTRAINT_TYPE='CHECK' AND t.ENFORCED='YES'`,
   );
   const triggers = await select(
     c,
@@ -154,9 +177,15 @@ export async function inspectSchema(
       )
     )
       incompatible();
+    const predicates = checks
+      .filter((r) => r.tbl === table.name)
+      .map((r) => predicate(r.expression_text));
+    const required = table.columns.flatMap((col) =>
+      col.check ? [predicate(col.check)] : [],
+    );
     if (
-      checks.filter((r) => r.tbl === table.name).length !==
-      table.columns.filter((c) => c.check).length
+      predicates.length !== required.length ||
+      required.some((rule) => !predicates.includes(rule))
     )
       incompatible();
   }

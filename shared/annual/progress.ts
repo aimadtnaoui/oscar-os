@@ -120,12 +120,14 @@ export function progress(g: Goal, b: Book, totals = balance(b.entries)) {
       }
       if (g.mode === "collection") value = BigInt(of("item").length);
       if (g.mode === "platforms") value = BigInt(of("platform").length);
-      if (g.mode === "team")
+      if (g.mode === "team") {
+        // Closing a year freezes its headcount at the last day of that year.
+        const asOf = b.today > b.year + "-12-31" ? b.year + "-12-31" : b.today;
         value = BigInt(
-          of("staff").filter(
-            (e) => e.day! <= b.today && (!e.end || e.end >= b.today),
-          ).length,
+          of("staff").filter((e) => e.day! <= asOf && (!e.end || e.end >= asOf))
+            .length,
         );
+      }
       percent = rate(value, target);
       done = target > 0n && value >= target;
     }

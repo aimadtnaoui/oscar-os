@@ -1,3 +1,4 @@
+import type { Server } from "node:http";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -124,4 +125,13 @@ export async function isolatedDatabase(image: string) {
     execFileSync("docker", ["stop", container]);
     throw error;
   }
+}
+
+// Chromium can preconnect on reload without sending a request. Node's close()
+// stops accepting clients but can wait forever on such a socket. Only the
+// disposable browser fixtures may disconnect their clients at teardown.
+export async function closeBrowserServer(server: Server) {
+  const closed = server[Symbol.asyncDispose]();
+  server.closeAllConnections();
+  await closed;
 }

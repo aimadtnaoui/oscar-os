@@ -40,7 +40,7 @@ export function Summary({
   goal: Goal;
   context: Context;
 }) {
-  const p = progress(g, context.book);
+  const p = progress(g, context.book, context.totals);
   const fmt = p.unit === "money" ? mad : number;
   return (
     <div className="a-summary">
@@ -92,12 +92,13 @@ export function Payroll({
   },
 }: Props) {
   const slips = payslips(rows, year);
+  const closed = today > year + "-12-31";
   const [month, setMonth] = useState("");
-  const subset = rows.filter(
-    (e) =>
-      ["salary", "advance", "bonus"].includes(e.kind) &&
-      e.day!.startsWith(month),
+  const payments = rows.filter((e) =>
+    ["salary", "advance", "bonus"].includes(e.kind),
   );
+  const subsetMonths = payments.map((e) => e.day!.slice(0, 7));
+  const subset = payments.filter((e) => e.day!.startsWith(month));
   const due = slips.filter((s) => s.month.startsWith(month));
   return (
     <>
@@ -105,9 +106,11 @@ export function Payroll({
         إحصائيات الرواتب حسب الشهر
         <select value={month} onChange={(e) => setMonth(e.target.value)}>
           <option value="">السنة كاملة</option>
-          {[...new Set(slips.map((s) => s.month))].sort().map((m) => (
-            <option key={m}>{m}</option>
-          ))}
+          {[...new Set([...slips.map((s) => s.month), ...subsetMonths])]
+            .sort()
+            .map((m) => (
+              <option key={m}>{m}</option>
+            ))}
         </select>
       </label>
       <p>
@@ -123,9 +126,11 @@ export function Payroll({
               {staff.name} · {staff.role} ·{" "}
               {staff.day! > today
                 ? "لم يبدأ"
-                : staff.end && staff.end < today
+                : staff.end && staff.end < (closed ? year + "-12-31" : today)
                   ? "انتهى العمل"
-                  : "يعمل حاليًا"}
+                  : closed
+                    ? "كان يعمل بنهاية السنة"
+                    : "يعمل حاليًا"}
             </summary>
             <button className="a-link" onClick={() => inspect(staff)}>
               بيانات الموظف
@@ -184,16 +189,12 @@ function RoutineStats({
         .map((e) => {
           const h = journal.habits.find((a) => a.id === e.habit);
           if (!h) return null;
-          const p = periods(
-            [h],
-            anchor(journal.year, journal.today),
-            journal.today,
-          ).year;
+          const day = anchor(journal.year, journal.today);
+          const p = periods([h], day, journal.today).year;
           return (
             <div key={e.id}>
               <button className="a-link" onClick={() => context.inspect(e)}>
-                {e.category} · {versionAt(h, journal.today).name} · {p.done} من{" "}
-                {p.total}
+                {e.category} · {versionAt(h, day).name} · {p.done} من {p.total}
               </button>
               <Bar percent={p.percent} />
             </div>
@@ -472,7 +473,7 @@ export function Details({
       {mode === "income" && (
         <p>
           يتبع الهدف الرصيد النقدي بعد كل حركة. الدخل المكتسب خلال السنة{" "}
-          {mad(balance(book.entries).earned)}
+          {mad(context.totals.earned)}
         </p>
       )}
       {mode === "clean" && (

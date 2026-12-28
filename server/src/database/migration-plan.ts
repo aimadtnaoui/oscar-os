@@ -33,7 +33,7 @@ function column(definition: string) {
     unique: Boolean(field.unique),
     defaultValue: field.value?.toLowerCase(),
     update: Boolean(field.update),
-    check: Boolean(field.check),
+    check: field.check?.slice(" CHECK (".length, -1),
   };
 }
 

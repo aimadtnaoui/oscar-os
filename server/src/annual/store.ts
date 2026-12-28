@@ -114,6 +114,13 @@ function edits(state: State, cmd: Write): Entry[] {
       !state.initialized && cmd.initial.every((e) => isGoal(e) && !e.photo),
       "لا يمكن استيراد الأهداف فوق سجلات سابقة.",
     );
+    // Import bypasses the regular put checks. An existing UUID must never
+    // become a goal or re-use a tombstone in this year's event stream.
+    const occupied = new Set(entries.map((e) => e.id));
+    check(
+      cmd.initial.every((e) => !occupied.has(e.id) && !removed.has(e.id)),
+      "يتعارض معرّف هدف مع سجل سابق. لم يتم الاستيراد.",
+    );
     return cmd.initial;
   }
   const id = "put" in cmd ? cmd.put.id : cmd.remove;
@@ -222,14 +229,13 @@ async function write(
   const values = [...next.values()].map((e) =>
     retired.has(e.id) && isGoal(e) ? { ...e, area: "life" as const } : e,
   );
-  validate(
+  const after = validate(
     values,
     cmd.year,
     today,
     put,
     state.entries.find((e) => e.id === put?.id),
   );
-  const after = balance(values);
   // Correcting a release can increase the amount held just like a new allocation.
   check(
     after.free >= 0n || after.assigned <= balance(state.entries).assigned,

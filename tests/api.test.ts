@@ -1,5 +1,7 @@
 import { once } from "node:events";
-import { type Server } from "node:http";
+import { createServer, type Server } from "node:http";
+import { connect } from "node:net";
+import { closeBrowserServer } from "./isolated";
 import { resolve } from "node:path";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import express from "express";
@@ -123,4 +125,22 @@ it("does not expose a workspace or grant a session without owner configuration",
   expect(response.status).toBe(503);
   expect(response.headers.has("set-cookie")).toBe(false);
   expect(await response.json()).toEqual({ error: { code: "UNAVAILABLE" } });
+});
+
+it("closes a browser fixture even when a preconnected socket never sends HTTP", async () => {
+  const fixture = createServer().listen(0, "127.0.0.1");
+  await once(fixture, "listening");
+  const addr = fixture.address();
+  if (!addr || typeof addr === "string") throw new Error("Missing test port");
+  const accepted = once(fixture, "connection");
+  const socket = connect(addr.port, "127.0.0.1");
+  try {
+    await accepted;
+    const end = once(socket, "close");
+    await closeBrowserServer(fixture);
+    await end;
+    expect(fixture.listening).toBe(false);
+  } finally {
+    socket.destroy();
+  }
 });

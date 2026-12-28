@@ -366,7 +366,7 @@ export function Finance({
   const [tab, setTab] = useState(
     location.hash === "#finance/transactions" ? 1 : 0,
   );
-  const totals = balance(entries);
+  const { totals } = context;
   const rows = [...totals.ledger].reverse();
   const goal = entries.find((g) => isGoal(g) && g.mode === "income");
   const target = goal ? amount(goal) : 0n;

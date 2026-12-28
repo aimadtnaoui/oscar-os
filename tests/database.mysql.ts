@@ -14,6 +14,7 @@ import type { RowDataPacket } from "mysql2/promise";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../server/src/app";
 import { centimes } from "../server/src/centimes";
+import { inspectSchema } from "../server/src/database/migration-schema";
 import { createDatabase } from "../server/src/database/database";
 import {
   migrateAtStartup,
@@ -303,6 +304,22 @@ describe.each(engines)("InnoDB $version", ({ version, image }) => {
       );
     },
   );
+
+  it("detects a changed CHECK predicate even when constraint counts still match", async () => {
+    const file = join(directory, filename(1, "samples"));
+    try {
+      await writeFile(
+        file,
+        schema.replace("request_id > 0", "request_id >= 0"),
+      );
+      const altered = await readMigrations(directory);
+      await expect(
+        db.withSession((_, c) => inspectSchema(c, altered)),
+      ).rejects.toThrow("schema");
+    } finally {
+      await writeFile(file, schema);
+    }
+  });
 
   it("rejects edits to applied migrations", async () => {
     const copy = await mkdtemp(join(tmpdir(), "oscar-drift-"));

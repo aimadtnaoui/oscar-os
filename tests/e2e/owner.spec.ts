@@ -7,7 +7,7 @@ import {
   readMigrations,
   runMigrations,
 } from "../../server/src/database/migrations";
-import { isolatedDatabase, engines } from "../isolated";
+import { closeBrowserServer, isolatedDatabase, engines } from "../isolated";
 
 test("signs in the owner, persists settings on another device and preserves past years", async ({
   page,
@@ -110,7 +110,7 @@ test("signs in the owner, persists settings on another device and preserves past
       await mobile.close();
     }
   } finally {
-    await server[Symbol.asyncDispose]();
+    await closeBrowserServer(server);
     await isolated.close();
   }
 });

@@ -30,7 +30,7 @@ import {
 } from "./common";
 import { useJournal } from "../discipline/useJournal";
 import { Editor as HabitEditor } from "../discipline/Dialogs";
-import { versionAt } from "../../../shared/discipline";
+import { anchor, overlapsYear, versionAt } from "../../../shared/discipline";
 import { balance, ledgerKinds } from "../../../shared/annual/money";
 
 function Routine({
@@ -46,8 +46,7 @@ function Routine({
   const [id, setId] = useState(value.habit);
   const [edit, setEdit] = useState<"new" | "edit">();
   const habits =
-    log.data?.habits.filter((h) => !h.last || h.last >= book.year + "-01-01") ??
-    [];
+    log.data?.habits.filter((h) => overlapsYear(h, book.year)) ?? [];
   const current = habits.find((h) => h.id === id);
   if (!log.data) return <p>{log.error || "جارٍ تحميل العادات…"}</p>;
   return (
@@ -63,7 +62,7 @@ function Routine({
           <option value="">اختر عادة</option>
           {habits.map((h) => (
             <option key={h.id} value={h.id}>
-              {versionAt(h, log.data!.today).name}
+              {versionAt(h, anchor(book.year, log.data!.today)).name}
             </option>
           ))}
         </select>
@@ -229,6 +228,7 @@ export function EntryForm({
     "owned",
     "treatment",
   ].includes(k);
+  const loans = k === "pay" ? balance(entries).loans : undefined;
   const refList = entries.filter(
     (e) =>
       references[k]?.includes(e.kind) && (k === "pay" || e.goal === v.goal),
@@ -395,7 +395,7 @@ export function EntryForm({
               <option key={e.id} value={e.id}>
                 {display(e)}{" "}
                 {k === "pay"
-                  ? e.day + " · " + mad(balance(entries).loans.get(e.id) ?? 0n)
+                  ? e.day + " · " + mad(loans?.get(e.id) ?? 0n)
                   : k === "settle"
                     ? mad(e.amount!)
                     : ""}

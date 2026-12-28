@@ -5,6 +5,7 @@ import {
   editable,
   firstDay,
   localDay,
+  overlapsYear,
   untilTomorrow,
   periods,
   rate,
@@ -104,4 +105,12 @@ it("rejects invalid names, masks, local dates and extra fields", () => {
       change: { kind: "remove", id: 1 },
     }).success,
   ).toBe(false);
+});
+
+it("never rounds a missed occurrence to full completion or offers a habit outside its year", () => {
+  expect(rate(2189, 2190).percent).toBe(99.9);
+  expect(rate(2190, 2190).percent).toBe(100);
+  expect(overlapsYear(habit("2028-01-01"), 2027)).toBe(false);
+  expect(overlapsYear({ ...habit(), last: "2027-12-31" }, 2028)).toBe(false);
+  expect(overlapsYear({ ...habit(), last: "2028-01-01" }, 2028)).toBe(true);
 });

@@ -95,6 +95,9 @@ export function anchor(year: number, today: string) {
       ? year + "-12-31"
       : today;
 }
+export function overlapsYear(h: Habit, year: number) {
+  return h.start <= year + "-12-31" && (!h.last || h.last >= year + "-01-01");
+}
 export function versionAt(h: Habit, day: string) {
   return h.versions.findLast((v) => v.from <= day) ?? h.versions[0]!;
 }
@@ -113,7 +116,11 @@ export function rate(done: number, total: number) {
   return {
     done,
     total,
-    percent: total ? Math.round((done * 1000) / total) / 10 : null,
+    percent: total
+      ? done === total
+        ? 100
+        : Math.min(99.9, Math.round((done * 1000) / total) / 10)
+      : null,
   };
 }
 export function periods(habits: Habit[], day: string, today: string) {

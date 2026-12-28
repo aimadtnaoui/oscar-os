@@ -44,8 +44,7 @@ export function coverage(cash: bigint, target: bigint) {
   return { remaining, percent };
 }
 
-export function overview(book: Book) {
-  const totals = balance(book.entries);
+export function overview(book: Book, totals = balance(book.entries)) {
   const goal = book.entries.find((g) => isGoal(g) && g.mode === "income");
   const target = goal ? amount(goal) : 0n;
   const month = anchor(book.year, book.today).slice(0, 7);
@@ -83,7 +82,7 @@ export function memberships(entries: Entry[], goal: Goal, month: string) {
       value = BigInt(e.count!);
     if (day < start) baseline.set(id, value);
     else if (!day.startsWith(month)) break;
-    else if (!first.has(id)) first.set(id, e);
+    else if (!first.has(id) || first.get(id)?.day === day) first.set(id, e);
     total += value - (current.get(id) ?? 0n);
     current.set(id, value);
     record(day < start ? start : day);
