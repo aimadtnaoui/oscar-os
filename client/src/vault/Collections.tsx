@@ -172,7 +172,7 @@ function Detail({ s, d, tags }: { s: Shelf; d: Entry; tags: Of<"tags"> }) {
           </button>
         </div>
       ))}
-      {(d.kind === "idea" || !d.links.length) && (
+      {(d.kind === "idea" ? d.links.length < 30 : !d.links.length) && (
         <form
           className="v-line"
           onSubmit={(e) => {
@@ -224,10 +224,10 @@ function Detail({ s, d, tags }: { s: Shelf; d: Entry; tags: Of<"tags"> }) {
         multiple={d.kind === "idea"}
         accept={imageTypes}
         take={async (file) => {
+          if (d.kind === "idea" && s.latest(d).pictures.length >= 80)
+            throw new Problem("وصلت إلى حد الصور لهذه الفكرة.");
           const p = await picture(file);
           const now = s.latest(d);
-          if (now.kind === "idea" && now.pictures.length >= 80)
-            throw new Problem("وصلت إلى حد الصور لهذه الفكرة.");
           s.change(
             now.kind === "idea"
               ? { ...now, pictures: [...now.pictures, p] }
@@ -246,6 +246,7 @@ function Detail({ s, d, tags }: { s: Shelf; d: Entry; tags: Of<"tags"> }) {
         <Files
           s={s}
           files={d.files}
+          currentCount={() => s.latest(d).files.length}
           update={(fn) => {
             const now = s.latest(d);
             s.change({ ...now, files: fn(now.files) });

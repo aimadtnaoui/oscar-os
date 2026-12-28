@@ -181,15 +181,20 @@ export function Files({
   s,
   files,
   update,
+  currentCount,
   pdf = false,
 }: {
   s: Shelf;
   files: Attachment[];
+  currentCount: () => number;
   update: (fn: (prev: Attachment[]) => Attachment[]) => void;
   pdf?: boolean;
 }) {
   const [reading, open] = useState<Attachment>();
   async function upload(file: File, old?: string) {
+    const count = currentCount();
+    if (!old && count >= (pdf ? 100 : 80))
+      throw new Problem("وصلت إلى الحد الأقصى للمرفقات.");
     const isPDF = pdf || file.type === "application/pdf";
     const item = {
       name: file.name,

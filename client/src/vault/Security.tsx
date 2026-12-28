@@ -299,6 +299,29 @@ function Unlocked({
       draft.files.length ||
       draft.fields.some((f) => f.label || f.value),
     );
+  useEffect(() => {
+    if (!changed && !busy) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    const guard = (e: MouseEvent) => {
+      if (
+        e.target instanceof Element &&
+        e.target.closest("nav a,.v-tabs button:not([aria-pressed=true])") &&
+        !confirm("مغادرة الخزنة وتجاهل التعديلات غير المحفوظة؟")
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener("beforeunload", warn);
+    document.addEventListener("click", guard, true);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("click", guard, true);
+    };
+  }, [changed, busy]);
   function select(d: Item) {
     if (changed && !confirm("تجاهل التعديلات غير المحفوظة؟")) return;
     edit(d);

@@ -79,7 +79,10 @@ export class Shelf {
   usage?: { used: number; capacity: number; available: number };
   error = "";
   saveError = "";
-  report(error=""){this.error=error; this.notify()}
+  report(error = "") {
+    this.error = error;
+    this.notify();
+  }
   activity = "";
   saved = false;
   get dirty() {
@@ -88,6 +91,7 @@ export class Shelf {
   get status() {
     return (
       this.activity ||
+      (this.saveError ? "لم يتم الحفظ" : "") ||
       (this.dirty ? "جارٍ الحفظ…" : this.saved ? "تم الحفظ" : "")
     );
   }
@@ -149,10 +153,15 @@ export class Shelf {
     const revision = this.rows.get(key)?.revision ?? 0;
     if (!documentSchema.safeParse(doc).success)
       throw new Problem("راجع طول النص والروابط وعدد المرفقات قبل الحفظ.");
+    const body = JSON.stringify({ doc, request, revision });
+    if (new TextEncoder().encode(JSON.stringify(doc)).length > 65000)
+      throw new Problem(
+        "تجاوز السجل 65 كيلوبايت. قلّل النص أو المرفقات قبل إعادة الحفظ.",
+      );
     const response = await api("", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Oscar": "1" },
-      body: JSON.stringify({ doc, request, revision }),
+      body,
     });
     const saved: Stored = await response.json();
     const newer = this.pending.get(key);

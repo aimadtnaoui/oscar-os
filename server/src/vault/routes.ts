@@ -68,9 +68,12 @@ async function validateLinks(c: PoolConnection, d: Doc) {
 }
 
 const columns = "payload,revision,CAST(created_at AS CHAR) AS created";
+// MariaDB JSON_VALID columns may be decoded by mysql2 before we see them.
 function unpack(row: RowDataPacket) {
   return {
-    doc: documentSchema.parse(JSON.parse(row.payload)),
+    doc: documentSchema.parse(
+      typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload,
+    ),
     revision: row.revision,
     created: row.created,
   };
@@ -81,8 +84,19 @@ export function vaultRoutes(
   root?: string,
 ) {
   const api = Router();
-  const read = <T>(work: (c: PoolConnection) => Promise<T>) =>
-    access.database.withSession((_, c) => work(c));
+  // The shared pool rejects overflow. A burst of thumbnails uses one slot
+  // for metadata at a time, giving writes and the rest of OSCAR headroom.
+  let tail = Promise.resolve();
+  function read<T>(work: (c: PoolConnection) => Promise<T>) {
+    const result = tail.then(() =>
+      access.database.withSession((_, c) => work(c)),
+    );
+    tail = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
   // Serialize only short commits, never hold a session or connection while streaming.
   function commit<T>(key: string, work: (c: PoolConnection) => Promise<T>) {
     return access.database.withSession((orm, c) =>
@@ -190,7 +204,7 @@ export function vaultRoutes(
         [key],
       );
       if (old?.request_key === request) {
-        requireVault(old.payload === payload, 409);
+        requireVault(JSON.stringify(unpack(old).doc) === payload, 409);
         return unpack(old);
       }
       requireVault((old?.revision ?? 0) === revision, 409);

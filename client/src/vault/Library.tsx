@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Bold, Heading, Italic, Printer, Plus, ImagePlus } from "lucide-react";
 import { localDay } from "../../../shared/discipline";
@@ -250,6 +250,20 @@ export function Library({
   const [year, setYear] = useState(current),
     [month, setMonth] = useState(now),
     [query, search] = useState("");
+  const books = useRef<HTMLDivElement>(null),
+    index = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    for (const row of [books.current, index.current]) {
+      if (!row || row.scrollWidth <= row.clientWidth) continue;
+      const active = row.querySelector("[aria-pressed=true]");
+      if (!active) continue;
+      const inner = active.getBoundingClientRect(),
+        outer = row.getBoundingClientRect();
+      if (inner.right > outer.right)
+        row.scrollLeft += inner.right - outer.right;
+      if (inner.left < outer.left) row.scrollLeft += inner.left - outer.left;
+    }
+  }, [year, month]);
   const volumes = s.list("volume").filter((v) => v.library === library);
   const volume = s.latest<Of<"volume">>({
     kind: "volume",
@@ -338,7 +352,7 @@ export function Library({
             : "لا توجد نتائج"}
         </div>
       )}
-      <div className="v-books">
+      <div className="v-books" ref={books}>
         {years.map((y) => {
           const cover = volumes.find((v) => v.year === y)?.cover;
           return (
@@ -369,7 +383,7 @@ export function Library({
       <div className="v-spread">
         <div className="v-index">
           {moments && (
-            <div className="v-months">
+            <div className="v-months" ref={index}>
               {months.map((m, i) => (
                 <button
                   key={m}
@@ -415,6 +429,7 @@ export function Library({
             key={year}
             pdf
             files={volume.pdfs}
+            currentCount={() => s.latest(volume).pdfs.length}
             update={(fn) => {
               const v = s.latest(volume);
               s.change({ ...v, pdfs: fn(v.pdfs) });

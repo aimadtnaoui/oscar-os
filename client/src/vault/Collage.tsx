@@ -18,7 +18,13 @@ export function Collage({ s, doc }: { s: Shelf; doc: CanvasDoc }) {
   } | null>(null);
   const { layers, photos } = doc;
   const selected = layers.find((l) => l.id === chosen);
-  const put = (next: Layer[]) => s.change({ ...s.latest(doc), layers: next });
+  function put(next: Layer[]) {
+    if (next.length > 180) {
+      s.report("وصلت اللوحة إلى الحد الأقصى للعناصر.");
+      return;
+    }
+    s.change({ ...s.latest(doc), layers: next });
+  }
   function replace(layer: Layer) {
     put(s.latest(doc).layers.map((l) => (l.id === layer.id ? layer : l)));
   }
@@ -55,6 +61,8 @@ export function Collage({ s, doc }: { s: Shelf; doc: CanvasDoc }) {
     );
   }
   async function add(file: File) {
+    if (s.latest(doc).layers.length >= 180)
+      throw new Problem("وصلت اللوحة إلى الحد الأقصى للعناصر.");
     if (s.latest(doc).photos.length >= 120)
       throw new Problem("وصلت هذه الصفحة إلى 120 صورة.");
     const p = await picture(file);
@@ -180,6 +188,8 @@ export function Collage({ s, doc }: { s: Shelf; doc: CanvasDoc }) {
                 <>
                   <img
                     draggable={false}
+                    loading="lazy"
+                    decoding="async"
                     alt="صورة على اللوحة"
                     src={fileURL(photos.find((p) => p.id === l.id)!.preview)}
                     style={{
