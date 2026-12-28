@@ -5,9 +5,12 @@ import { argv } from "node:process";
 import { readMigrations } from "../server/src/database/migrations.ts";
 
 const output = argv[2];
+const phase = argv[3] ?? "05";
+if (!["05", "06"].includes(phase)) throw new Error("Unsupported phase");
+const [base, count] = phase === "06" ? [8, 11] : [4, 8];
 if (!output) throw new Error("Supply an empty output directory");
-const files = (await readMigrations("database/migrations")).slice(0, 8);
-if (files.length !== 8) throw new Error("Missing migrations");
+const files = (await readMigrations("database/migrations")).slice(0, count);
+if (files.length !== count) throw new Error("Missing migrations");
 const target = (f) => "name='" + f.name + "' AND checksum='" + f.checksum + "'";
 const table = (f) => "'" + f.sql.split(" ")[2] + "'";
 function verified(n) {
@@ -16,8 +19,8 @@ function verified(n) {
  AND (SELECT COUNT(*) FROM oscar_migrations)=${n}
  AND (SELECT COUNT(*) FROM oscar_migrations WHERE applied_at IS NOT NULL AND (${batch.map((f) => "(" + target(f) + ")").join(" OR ")}))=${n}`;
 }
-const changes = files.slice(4);
-const ready = `VERSION() LIKE '12.3.4-MariaDB%' AND DATABASE() IS NOT NULL AND ${verified(4)}
+const changes = files.slice(base);
+const ready = `VERSION() LIKE '12.3.4-MariaDB%' AND DATABASE() IS NOT NULL AND ${verified(base)}
  AND NOT EXISTS(SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN (${changes.map(table).join(",")}))
  AND EXISTS(SELECT 1 FROM information_schema.ENGINES WHERE ENGINE='InnoDB' AND SUPPORT IN ('DEFAULT','YES') AND TRANSACTIONS='YES')`;
 const held = "IS_USED_LOCK(@oscar_lock)=CONNECTION_ID()";
@@ -74,7 +77,7 @@ steps.push(
   "SELECT IF(@ok=1 AND " +
     held +
     " AND " +
-    verified(8) +
+    verified(count) +
     ",'APPLIED','STOP') AS oscar_result",
   "SELECT RELEASE_LOCK(@oscar_lock) AS released",
 );
@@ -89,7 +92,9 @@ for (const [file, sql] of [
   ["OSCAR-05.sql", steps.join(";\n")],
   [
     "verify-05.txt",
-    "SELECT IF(" + verified(8) + ",'VERIFIED','STOP') AS oscar_check",
+    "SELECT IF(" + verified(count) + ",'VERIFIED','STOP') AS oscar_check",
   ],
 ])
-  await writeFile(join(output, file), sql + ";\n", { flag: "wx" });
+  await writeFile(join(output, file.replace("05", phase)), sql + ";\n", {
+    flag: "wx",
+  });

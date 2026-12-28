@@ -1,0 +1,216 @@
+import {
+  actions,
+  amount,
+  budgets,
+  counts,
+  general,
+  isGoal,
+  needsRef,
+  references,
+  requireRule as check,
+  type Entry,
+  type Kind,
+} from "./model.js";
+import { allocatedBefore, balance, payslips } from "./money.js";
+
+export const dated: Kind[] = [
+  "opening",
+  "earned",
+  "cost",
+  "legacy",
+  "loan",
+  "pay",
+  "reserve",
+  "release",
+  "buy",
+  "aid",
+  "reading",
+  "platform",
+  "occurred",
+  "measure",
+  "photo",
+  "item",
+  "sale",
+  "treatment",
+  "staff",
+  "wage",
+  "salary",
+  "advance",
+  "bonus",
+  "commitment",
+  "settle",
+];
+export const named: Kind[] = [
+  "goal",
+  "earned",
+  "cost",
+  "legacy",
+  "loan",
+  "group",
+  "platform",
+  "task",
+  "metric",
+  "want",
+  "item",
+  "owned",
+  "treatment",
+  "staff",
+  "commitment",
+  "sale",
+];
+export const priced: Kind[] = [
+  "opening",
+  "earned",
+  "cost",
+  "legacy",
+  "loan",
+  "pay",
+  "reserve",
+  "release",
+  "buy",
+  "platform",
+  "item",
+  "sale",
+  "treatment",
+  "staff",
+  "wage",
+  "salary",
+  "advance",
+  "bonus",
+  "commitment",
+  "settle",
+];
+const nullableZero: Kind[] = [
+  "opening",
+  "platform",
+  "item",
+  "treatment",
+  "buy",
+];
+export function validate(
+  entries: Entry[],
+  year: number,
+  today: string,
+  edited?: Entry,
+  previous?: Entry,
+) {
+  const map = new Map(entries.map((e) => [e.id, e]));
+  const seen = new Set<string>();
+  function once(key: string) {
+    check(!seen.has(key), "توجد عملية أو تسمية مطابقة مسبقًا.");
+    seen.add(key);
+  }
+  check(map.size === entries.length, "معرّف مكرر.");
+  for (const e of entries) {
+    const k = e.kind;
+    const parent = e.goal ? map.get(e.goal) : undefined;
+    if (named.includes(k)) check(e.name, "الاسم مطلوب.");
+    if (dated.includes(k)) check(e.day, "التاريخ مطلوب.");
+    if (e.day) {
+      check(
+        k === "legacy"
+          ? e.day < year + "-01-01" && e.day >= "1000-01-01"
+          : e.day.startsWith(year + "-"),
+        "تأكد من السنة وتاريخ الدين السابق.",
+      );
+      if (!["staff", "wage", "commitment", "task"].includes(k))
+        check(e.day <= today, "لا يمكن تسجيل إنجاز أو دفع مستقبلي.");
+    }
+    if (e.month)
+      check(e.month.startsWith(year + "-"), "اختر شهرًا من السنة المحددة.");
+    if (isGoal(e)) {
+      check(e.mode && e.area && !e.goal && !e.ref, "بيانات الهدف غير مكتملة.");
+      if (e.area === "main") once("main");
+      if (e.amount !== undefined)
+        check(
+          budgets.includes(e.mode) && amount(e) > 0n,
+          "أدخل ميزانية أكبر من صفر أو اتركها فارغة.",
+        );
+      if (e.mode === "income") check(amount(e) > 0n, "حدد الدخل المستهدف.");
+      if (counts.includes(e.mode))
+        check(e.count && e.count > 0, "أدخل العدد المستهدف.");
+      if (e.mode === "event") check(e.month, "حدد الشهر المستهدف.");
+      if (e.art)
+        check(e.mode === "purchase", "الصورة الافتراضية مخصصة للمشتريات.");
+      continue;
+    }
+    check(!e.mode && !e.area && !e.art, "حقول الهدف لا تخص هذه العملية.");
+    if (e.goal)
+      check(
+        parent && isGoal(parent) && actions[parent.mode].includes(k),
+        "العملية غير صالحة لهذا الهدف.",
+      );
+    else check(general.includes(k), "اربط العملية بهدف مناسب.");
+    if (priced.includes(k))
+      check(
+        e.amount !== undefined && (nullableZero.includes(k) || amount(e) > 0n),
+        "تحقّق من المبلغ.",
+      );
+    else
+      check(
+        k === "aid" || e.amount === undefined,
+        "هذه العملية لا تتطلب مبلغًا.",
+      );
+    if (needsRef(k)) check(e.ref, "اختر السجل المرتبط.");
+    if (e.ref) {
+      const other = map.get(e.ref);
+      check(
+        other && references[k]?.includes(other.kind),
+        "صحّح السجلات المرتبطة أولًا.",
+      );
+      if (k !== "pay") check(other.goal === e.goal, "مرجع من هدف مختلف.");
+      if (other.day && e.day && k !== "settle")
+        check(other.day <= e.day, "التاريخ يسبق بداية السجل المرتبط.");
+      if (k === "item" || k === "sale" || k === "settle") once(k + e.ref);
+      if (k === "settle")
+        check(amount(other) === amount(e), "طابق مبلغ الالتزام قبل تسويته.");
+      if (k === "wage" && other.end)
+        check(e.day! <= other.end, "التعديل بعد انتهاء العمل.");
+    }
+    if (k === "opening") once(k);
+    if (k === "occurred") once(k + e.goal);
+    if (k === "legacy" || k === "loan") check(e.note, "سجّل سبب الدين.");
+    if (k === "aid")
+      check(
+        ["الأم", "الأب"].includes(e.category ?? "") &&
+          e.note &&
+          (!e.amount || amount(e) > 0n),
+        "حدّد المستفيد والسبب واترك المبلغ فارغًا للمساعدة غير المالية.",
+      );
+    if (k === "reading") check(e.count !== undefined, "أدخل العدد الحالي.");
+    if (k === "group" || k === "platform" || k === "metric")
+      once(k + e.goal + e.name!.toLowerCase());
+    if (k === "metric")
+      check(
+        e.value && e.baseline && e.value !== e.baseline,
+        "حدّد بداية ومستهدفًا مختلفين.",
+      );
+    if (k === "measure") check(e.value, "أدخل القياس.");
+    if (k === "photo") check(e.photo && e.category, "اختر صورة ونوعها.");
+    if (k === "routine") {
+      check(e.habit, "اختر العادة.");
+      once(k + e.goal + e.habit);
+    }
+    if (k === "treatment" && e.next)
+      check(e.next > e.day!, "الموعد القادم بعد الجلسة.");
+    if (k === "staff" || k === "wage") check(e.due, "حدّد يوم الاستحقاق.");
+    if (k === "staff") check(e.role, "حدد الوظيفة.");
+    if (k === "staff" && e.end)
+      check(e.end >= e.day!, "تاريخ النهاية قبل بداية العمل.");
+    if (k === "wage") once(k + e.ref + e.day);
+    if (k === "salary" || k === "advance") check(e.month, "حدّد شهر الراتب.");
+  }
+  const totals = balance(entries);
+  if (
+    edited?.kind === "reserve" &&
+    (!previous ||
+      edited.day !== previous.day ||
+      amount(edited) > amount(previous))
+  ) {
+    check(
+      totals.free >= 0n && allocatedBefore(entries, edited) >= amount(edited),
+      "الرصيد الحر غير كافٍ لهذا التخصيص.",
+    );
+  }
+  payslips(entries, year);
+}

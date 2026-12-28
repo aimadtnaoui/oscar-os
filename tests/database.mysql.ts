@@ -39,18 +39,18 @@ describe.each(engines)("InnoDB $version", ({ version, image }) => {
     isolated = await isolatedDatabase(image);
     db = isolated.db;
     const migrations = await readMigrations("database/migrations");
-    expect(migrations).toHaveLength(8);
+    expect(migrations).toHaveLength(11);
     directory = await mkdtemp(join(tmpdir(), "oscar-mysql-"));
     for (const file of migrations)
       await writeFile(join(directory, file.name), file.sql);
-    await writeFile(join(directory, "0009_samples.sql"), schema);
+    await writeFile(join(directory, "0012_samples.sql"), schema);
     await writeFile(
-      join(directory, "0010_links.sql"),
+      join(directory, "0013_links.sql"),
       `CREATE TABLE test_links (
     sample_id INT NOT NULL, FOREIGN KEY (sample_id) REFERENCES test_samples(id)
   ) ENGINE=InnoDB`,
     );
-    expect(await runMigrations(db, directory)).toBe(10);
+    expect(await runMigrations(db, directory)).toBe(13);
     await db.withSession(async (_, connection) => {
       const [tables] = await connection.query("SHOW TABLES");
       expect(tables).toEqual([]);
@@ -58,7 +58,7 @@ describe.each(engines)("InnoDB $version", ({ version, image }) => {
     // Same lifecycle as db:migrate -- --apply, including immediate pool shutdown.
     const cli = createDatabase(isolated.url, isolated.serverKey);
     try {
-      expect(await runMigrations(cli, directory, true)).toBe(10);
+      expect(await runMigrations(cli, directory, true)).toBe(13);
     } finally {
       await cli.close();
     }
@@ -270,7 +270,7 @@ describe.each(engines)("InnoDB $version", ({ version, image }) => {
   });
 
   it("blocks a retry when DDL committed but the journal was not finalized", async () => {
-    const name = "0011_interrupted.sql";
+    const name = "0014_interrupted.sql";
     const sql =
       "CREATE TABLE test_interrupted (id INT PRIMARY KEY) ENGINE=InnoDB";
     await writeFile(join(directory, name), sql);

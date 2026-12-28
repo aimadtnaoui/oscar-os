@@ -1,3 +1,4 @@
+import { checkAnnual } from "./annual-checks";
 import { checkDiscipline } from "./discipline-checks";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
@@ -57,6 +58,7 @@ export async function checkOwner({
     expect((await send("settings", {})).status).toBe(401);
     expect((await send("years", {})).status).toBe(401);
     expect((await send("discipline", { year: 2027 })).status).toBe(401);
+    expect((await send("annual", { year: 2027 })).status).toBe(401);
     expect(
       (await send("login", { password }, "https://other.invalid")).status,
     ).toBe(403);
@@ -87,6 +89,7 @@ export async function checkOwner({
       revision: 1,
     });
     expect(first.years).toEqual([2027]);
+    const photoKey = await checkAnnual(send);
     await checkDiscipline(send, reader, (value) => {
       day = value;
     });
@@ -111,6 +114,9 @@ export async function checkOwner({
     const next = workspace.parse(await (await send("session")).json());
     expect(next.years).toEqual([2027, 2028]);
     expect(next.settings.activeYear).toBe(2028);
+    expect(
+      (await (await send("annual", { year: 2028 })).json()).entries,
+    ).toEqual([]);
     expect((await send("discipline", { year: 2027 })).status).toBe(409);
     const carried = await (await send("discipline", { year: 2028 })).json();
     expect(carried.habits).toHaveLength(6);
@@ -136,6 +142,7 @@ export async function checkOwner({
     cookie = relogin.headers.get("set-cookie")!.split(";")[0]!;
     expect(cookie === prior).toBe(false);
     expect((await send("logout", {})).status).toBe(204);
+    expect((await send("annual/image/" + photoKey)).status).toBe(404);
     expect(await (await send("session")).json()).toBeNull();
     const last = await send("login", { password });
     cookie = last.headers.get("set-cookie")!.split(";")[0]!;

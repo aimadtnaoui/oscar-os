@@ -27,9 +27,9 @@ test("signs in the owner, persists settings on another device and preserves past
     const addr = server.address();
     if (!addr || typeof addr === "string") throw new Error();
     access.origin = "http://127.0.0.1:" + addr.port;
-    expect(await runMigrations(isolated.db, "database/migrations")).toBe(8);
+    expect(await runMigrations(isolated.db, "database/migrations")).toBe(11);
     expect(await runMigrations(isolated.db, "database/migrations", true)).toBe(
-      8,
+      11,
     );
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.goto(access.origin);

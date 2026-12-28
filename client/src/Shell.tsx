@@ -1,3 +1,4 @@
+import { Annual } from "./annual/Annual";
 import { Discipline } from "./discipline/Discipline";
 import { Dial } from "./Dial";
 import { useEffect, useRef, useState } from "react";
@@ -293,6 +294,13 @@ export function Shell(props: Props) {
               key={data.settings.activeYear}
               year={data.settings.activeYear}
               refresh={access.refresh}
+            />
+          ) : id === "goals" || id === "finance" ? (
+            <Annual
+              key={data.settings.activeYear}
+              year={data.settings.activeYear}
+              refresh={access.refresh}
+              finance={id === "finance"}
             />
           ) : id === "settings" ? (
             <Preferences {...props} />
