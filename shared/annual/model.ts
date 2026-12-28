@@ -120,6 +120,7 @@ const money = z
 const text = z.string().trim().min(1).max(140);
 const id = z.uuidv4().toLowerCase();
 const positive = z.int().positive();
+const year = z.int().min(firstYear).max(9999);
 const date = z.iso.date();
 const month = z.string().regex(/^\d{4}-(0[1-9]|1[012])$/);
 export const entry = z.strictObject({
@@ -160,7 +161,28 @@ export const entry = z.strictObject({
     .max(1000)
     .optional(),
 });
-export type Entry = z.infer<typeof entry>;
+// Derived fields belong to the read model only. The strict write schema above
+// never accepts carry data, signed amounts or the reserved opening key.
+const bookEntry = entry.extend({
+  id: z.union([id, z.literal("opening")]),
+  amount: z
+    .string()
+    .regex(/^-?\d+$/)
+    .optional(),
+  carriedFrom: year.optional(),
+  arrears: z
+    .array(
+      z.object({
+        month,
+        due: date,
+        total: money,
+        paid: money,
+        advance: money,
+      }),
+    )
+    .optional(),
+});
+export type Entry = z.infer<typeof bookEntry>;
 export type Goal = Entry & {
   kind: "goal";
   mode: Mode;
@@ -170,7 +192,6 @@ export type Goal = Entry & {
 export function isGoal(e: Entry): e is Goal {
   return e.kind === "goal";
 }
-const year = z.int().min(firstYear).max(9999);
 const write = { year, request: id, revision: z.int().nonnegative() };
 export const labelChange = z.strictObject({
   list: z.enum(["sources", "categories"]),
@@ -230,7 +251,7 @@ export const bookSchema = z.object({
   today: date,
   revision: z.int().nonnegative(),
   refreshMs: z.int().positive().optional(),
-  entries: z.array(entry),
+  entries: z.array(bookEntry),
   pins: pinList.optional(),
   catalog: z
     .object({ sources: z.array(text), categories: z.array(text) })

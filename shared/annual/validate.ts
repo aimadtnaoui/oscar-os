@@ -97,7 +97,19 @@ export function validate(
   today: string,
   edited?: Entry,
   previous?: Entry,
+  {
+    retired = new Set<string>(),
+    existing = [],
+  }: { retired?: Set<string>; existing?: Entry[] } = {},
 ) {
+  // Older books may already have several targets. Do not block unrelated
+  // payments or silently delete them. Reject every increase beyond one.
+  const cashGoals = (rows: Entry[]) =>
+    rows.filter((e) => e.mode === "income" && !retired.has(e.id)).length;
+  check(
+    cashGoals(entries) <= Math.max(1, cashGoals(existing)),
+    "يوجد هدف للرصيد النقدي لهذه السنة. عدّل قيمته بدل إضافة هدف آخر.",
+  );
   const map = new Map(entries.map((e) => [e.id, e]));
   const seen = new Set<string>();
   function once(key: string) {
@@ -106,6 +118,7 @@ export function validate(
   }
   check(map.size === entries.length, "معرّف مكرر.");
   for (const e of entries) {
+    if (e.carriedFrom) continue;
     const k = e.kind;
     const parent = e.goal ? map.get(e.goal) : undefined;
     if (e.time) check(ledgerKinds.includes(k), "الوقت خاص بالحركات المالية.");
@@ -122,10 +135,15 @@ export function validate(
         check(e.day <= today, "لا يمكن تسجيل إنجاز أو دفع مستقبلي.");
     }
     if (e.month)
-      check(e.month.startsWith(year + "-"), "اختر شهرًا من السنة المحددة.");
+      check(
+        e.month.startsWith(year + "-") ||
+          (k === "salary" &&
+            map.get(e.ref!)?.arrears?.some((a) => a.month === e.month)),
+        "اختر شهرًا من السنة المحددة أو راتبًا سابقًا غير مؤدى.",
+      );
     if (isGoal(e)) {
       check(e.mode && e.area && !e.goal && !e.ref, "بيانات الهدف غير مكتملة.");
-      if (e.area === "main") once("main");
+      if (!retired.has(e.id) && e.area === "main") once("main");
       if (e.amount !== undefined)
         check(
           budgets.includes(e.mode) && amount(e) > 0n,
@@ -145,7 +163,13 @@ export function validate(
         parent && isGoal(parent) && actions[parent.mode].includes(k),
         "العملية غير صالحة لهذا الهدف.",
       );
-    else check(general.includes(k), "اربط العملية بهدف مناسب.");
+    else
+      check(
+        general.includes(k) ||
+          (["wage", "advance", "salary", "bonus"].includes(k) &&
+            map.get(e.ref!)?.carriedFrom),
+        "اربط العملية بهدف مناسب.",
+      );
     if (priced.includes(k))
       check(
         e.amount !== undefined && (nullableZero.includes(k) || amount(e) > 0n),

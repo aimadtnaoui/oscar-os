@@ -529,12 +529,23 @@ export function Annual({
           ) : view ? (
             <>
               <RecordDetail record={view} context={context} />
-              <div className="a-tools">
-                <button onClick={() => show(view.kind, view)}>
-                  تعديل أو حذف
-                </button>
-                <button onClick={() => setHistory(view)}>سجل التعديلات</button>
-              </div>
+              {view.carriedFrom ? (
+                <p>
+                  {view.kind === "opening"
+                    ? "يُحسب تلقائيًا من رصيد نهاية سنة "
+                    : "لتصحيح الأصل، اختر سنة "}
+                  {view.carriedFrom}
+                </p>
+              ) : (
+                <div className="a-tools">
+                  <button onClick={() => show(view.kind, view)}>
+                    تعديل أو حذف
+                  </button>
+                  <button onClick={() => setHistory(view)}>
+                    سجل التعديلات
+                  </button>
+                </div>
+              )}
             </>
           ) : (
             goal && (

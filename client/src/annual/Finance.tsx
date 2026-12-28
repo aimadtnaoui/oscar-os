@@ -23,7 +23,6 @@ import {
   obligations,
   type Movement,
 } from "../../../shared/annual/money";
-import { firstYear } from "../../../shared/workspace";
 import { mad, moneyNumber, title, type Context, type Save } from "./common";
 import { Bar, Payroll } from "./Details";
 import { Reports } from "./Reports";
@@ -281,6 +280,7 @@ function Obligations({
   const { open, total } = obligations(entries, year);
   const debts = entries.filter((e) => totals.loans.get(e.id));
   const staff = entries.filter((e) => e.kind === "staff");
+  const carried = new Set(staff.filter((s) => s.carriedFrom).map((s) => s.id));
   const teams = entries
     .filter(isGoal)
     .filter((g) => g.mode === "team" && staff.some((s) => s.goal === g.id));
@@ -316,8 +316,18 @@ function Obligations({
               rows={entries.filter((e) => e.goal === goal.id)}
             />
           ))}
+          {!!carried.size && (
+            <Payroll
+              context={context}
+              rows={entries.filter(
+                (e) => carried.has(e.id) || (e.ref && carried.has(e.ref)),
+              )}
+            />
+          )}
           {staff
-            .filter((s) => !teams.some((t) => t.id === s.goal))
+            .filter(
+              (s) => !s.carriedFrom && !teams.some((t) => t.id === s.goal),
+            )
             .map((s) => (
               <button
                 className="a-line"
@@ -360,7 +370,7 @@ export function Finance({
   busy,
 }: { context: Context } & WriteProps) {
   const {
-    book: { entries, year, catalog = defaults },
+    book: { entries, catalog = defaults },
     show,
   } = context;
   const [tab, setTab] = useState(
@@ -371,8 +381,6 @@ export function Finance({
   const goal = entries.find((g) => isGoal(g) && g.mode === "income");
   const target = goal ? amount(goal) : 0n;
   const more: Kind[] = ["loan", "pay", "legacy", "commitment", "settle"];
-  if (year !== firstYear && !entries.some((e) => e.kind === "opening"))
-    more.push("opening");
   const controls = (
     <div className="a-tools f-actions">
       <button className="a-gold" onClick={() => show("earned")}>

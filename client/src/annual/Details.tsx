@@ -90,7 +90,7 @@ export function Payroll({
     show,
     inspect,
   },
-}: Props) {
+}: Omit<Props, "goal"> & { goal?: Goal }) {
   const slips = payslips(rows, year);
   const closed = today > year + "-12-31";
   const [month, setMonth] = useState("");
@@ -135,6 +135,32 @@ export function Payroll({
             <button className="a-link" onClick={() => inspect(staff)}>
               بيانات الموظف
             </button>
+            {staff.carriedFrom && (
+              <div className="a-tools">
+                {(["wage", "advance", "bonus"] as const).map((k) => (
+                  <button
+                    className="a-link"
+                    key={k}
+                    onClick={() =>
+                      show(k, undefined, undefined, { ref: staff.id })
+                    }
+                  >
+                    {kinds[k]}
+                  </button>
+                ))}
+                {rows
+                  .filter((e) => e.kind === "wage" && e.ref === staff.id)
+                  .map((e) => (
+                    <button
+                      className="a-link"
+                      key={e.id}
+                      onClick={() => inspect(e)}
+                    >
+                      {e.day} · {mad(e.amount!)}
+                    </button>
+                  ))}
+              </div>
+            )}
             {due
               .filter((s) => s.staff.id === staff.id)
               .map((s) => (
