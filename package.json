@@ -14,7 +14,7 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "build": "tsc -p tsconfig.client.json && tsc -p tsconfig.server.json && vite build",
+    "build": "tsc -p tsconfig.client.json && tsc -p tsconfig.server.json && vite build && node scripts/package-migrations.mjs",
     "start": "node --env-file-if-exists=.env dist/server/src/index.js",
     "check": "npm run format:check && npm run lint && tsc --noEmit && npm test && npm run build",
     "db:migrate": "node --env-file-if-exists=.env dist/server/src/database/migrate.js",

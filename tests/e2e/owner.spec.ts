@@ -3,7 +3,10 @@ import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createApp } from "../../server/src/app";
 import { hashPassword } from "../../server/src/owner/password";
-import { runMigrations } from "../../server/src/database/migrations";
+import {
+  readMigrations,
+  runMigrations,
+} from "../../server/src/database/migrations";
 import { isolatedDatabase, engines } from "../isolated";
 
 test("signs in the owner, persists settings on another device and preserves past years", async ({
@@ -27,10 +30,9 @@ test("signs in the owner, persists settings on another device and preserves past
     const addr = server.address();
     if (!addr || typeof addr === "string") throw new Error();
     access.origin = "http://127.0.0.1:" + addr.port;
-    expect(await runMigrations(isolated.db, "database/migrations")).toBe(11);
-    expect(await runMigrations(isolated.db, "database/migrations", true)).toBe(
-      11,
-    );
+    const count = (await readMigrations("database/migrations")).length;
+    expect(await runMigrations(isolated.db, "database/migrations")).toBe(count);
+    expect(await isolated.bootstrap()).toBe(count);
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.goto(access.origin);
     const field = page.locator("#password");

@@ -5,7 +5,10 @@ import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { databaseOptions } from "../server/src/database/config";
 import { runtimeDatabase } from "../server/src/database/database";
-import { readMigrations } from "../server/src/database/migrations";
+import {
+  approvalFrom,
+  readMigrations,
+} from "../server/src/database/migrations";
 
 const sample = randomBytes(16).toString("hex") + "#@:/%";
 const authority = "test:" + encodeURIComponent(sample) + "@";
@@ -98,9 +101,35 @@ it.each([
   ["0002_gap.sql", "CREATE TABLE demo (id INT) ENGINE=InnoDB"],
   ["0001_change.sql", "ALTER TABLE demo ADD value INT"],
   ["0001_double.sql", "CREATE TABLE demo (id INT) ENGINE=InnoDB; SELECT 1"],
+  ["0001_drop.manual.sql", "DROP TABLE habits"],
+  ["0001_loss.manual.sql", "ALTER TABLE habits DROP COLUMN id"],
+  ["0001_data.sql", "DELETE FROM owner_settings"],
+  ["0001_reset.manual.sql", "TRUNCATE TABLE annual_entries"],
+  [
+    "0001_copy.sql",
+    "CREATE TABLE copy (id INT) AS SELECT SLEEP(10) ENGINE=InnoDB",
+  ],
+  [
+    "0001_nested.sql",
+    "CREATE TABLE demo (id INT CHECK (SLEEP(20))) ENGINE=InnoDB",
+  ],
+  ["0001_code.sql", "CREATE TABLE demo (id INT /*! UNIQUE */) ENGINE=InnoDB"],
+  ["0001_forged.sql", "CREATE TABLE oscar_migrations (id INT) ENGINE=InnoDB"],
   ["0001_engine.sql", "CREATE TABLE demo (id INT) ENGINE=MyISAM"],
 ])("rejects unapproved migrations before execution: %s", async (file, sql) => {
   const dir = await mkdtemp(join(tmpdir(), "oscar-migration-"));
   await writeFile(join(dir, file), sql);
   await expect(readMigrations(dir)).rejects.toThrow(/migration/);
+});
+
+it("does not accept a blanket approval, partial digest or an omitted restore reference", () => {
+  const args = ["--approve", "0012_example.manual.sql", "b".repeat(64)];
+  for (const values of [
+    ["--approve"],
+    args,
+    [...args, "--restored-backup="],
+    ["--recover", "0012_example.sql", "1234", "--restored-backup=x"],
+  ]) {
+    expect(() => approvalFrom(values)).toThrow("approval");
+  }
 });

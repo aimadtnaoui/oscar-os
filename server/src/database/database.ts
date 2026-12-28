@@ -1,9 +1,6 @@
 import { drizzle, type MySql2Database } from "drizzle-orm/mysql2";
-import {
-  createPool,
-  type PoolConnection,
-  type RowDataPacket,
-} from "mysql2/promise";
+import { createPool, type PoolConnection } from "mysql2/promise";
+import { assertEngine } from "./migration-schema.js";
 import { databaseOptions } from "./config.js";
 
 export function createDatabase(
@@ -52,26 +49,29 @@ export function createDatabase(
     });
   }
 
-  let probe: Promise<boolean> | undefined;
-  function ready() {
-    // Share an in-flight probe; never expose driver exceptions to the caller.
-    probe ??= withConnection(async (connection) => {
-      const [rows] = await connection.query<RowDataPacket[]>({
-        sql: `SELECT 1 AS ok FROM information_schema.ENGINES
-          WHERE ENGINE = 'InnoDB' AND SUPPORT IN ('DEFAULT','YES')
-          AND TRANSACTIONS = 'YES' AND DATABASE() IS NOT NULL`,
-        timeout: 2000,
-      });
-      return rows.length === 1;
-    })
-      .catch(() => false)
-      .finally(() => {
-        probe = undefined;
-      });
-    return probe;
+  function readiness(verify?: (connection: PoolConnection) => Promise<void>) {
+    let probe: Promise<boolean> | undefined;
+    return function ready() {
+      // Coalesce concurrent probes without caching stale success.
+      probe ??= withConnection(async (connection) => {
+        await assertEngine(connection);
+        await verify?.(connection);
+        return true;
+      })
+        .catch(() => false)
+        .finally(() => {
+          probe = undefined;
+        });
+      return probe;
+    };
   }
 
-  return { withSession, ready, close: () => pool.end() };
+  return {
+    withSession,
+    ready: readiness(),
+    readiness,
+    close: () => pool.end(),
+  };
 }
 
 export function configuredDatabase() {

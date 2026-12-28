@@ -2,7 +2,7 @@
 import { writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { argv } from "node:process";
-import { readMigrations } from "../server/src/database/migrations.ts";
+import { readMigrations } from "../server/src/database/migration-plan.ts";
 
 const output = argv[2];
 const phase = argv[3] ?? "05";
