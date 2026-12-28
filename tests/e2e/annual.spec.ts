@@ -35,19 +35,20 @@ test("annual records persist across the authenticated goals and finance views", 
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBe(width);
-    await page.evaluate(() =>
-      Promise.all(
-        document
-          .getAnimations()
-          .filter((a) => a.effect?.getTiming().iterations !== Infinity)
-          .map((a) => a.finished),
-      ),
-    );
-    if (process.env.OSCAR_PREVIEWS)
+    if (process.env.OSCAR_PREVIEWS) {
+      await page.evaluate(() =>
+        Promise.allSettled(
+          document
+            .getAnimations()
+            .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+            .map((a) => a.finished),
+        ),
+      );
       await page.screenshot({
         path: join(process.env.OSCAR_PREVIEWS, name + ".png"),
         animations: "disabled",
       });
+    }
   };
   try {
     await once(server, "listening");
@@ -100,9 +101,11 @@ test("annual records persist across the authenticated goals and finance views", 
     await button("إغلاق").click();
     await page.reload();
     await expect(card).toContainText("1,500");
+    await expect(page.locator(".a-notice")).toBeEmpty();
     await capture("goals-desktop", 1440, 1000);
     await capture("goals-mobile", 390, 844);
     await card.click();
+    await expect(dialog.locator(".a-summary")).toBeVisible();
     await capture("goal-details", 390, 844);
     await dialog.getByLabel("نوع التسجيل").selectOption("buy");
     await button("تسجيل").click();
