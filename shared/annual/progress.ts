@@ -44,7 +44,7 @@ export function progress(g: Goal, b: Book, totals = balance(b.entries)) {
     case "support": {
       unit = "money";
       target = amountGoal;
-      if (g.mode === "income") value = totals.earned;
+      if (g.mode === "income") value = totals.cash;
       if (g.mode === "support") value = sum(of("aid"));
       if (g.mode === "debt") {
         value = totals.repaid;

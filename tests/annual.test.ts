@@ -1,3 +1,4 @@
+import { report, groupAmounts } from "../shared/annual/reports";
 import { it, expect } from "vitest";
 import { randomUUID } from "node:crypto";
 import {
@@ -162,4 +163,104 @@ it("does not count promises, free platforms or noncash assistance as expenses", 
   rows.push(payment("settle", "800", { ref: c.id }));
   expect(obligations(rows, 2027).total).toBe(0n);
   expect(balance(rows).cash).toBe(-800n);
+});
+
+it("tracks today's cash including loans, without subtracting outstanding debt or allocations", () => {
+  const cashGoal = { ...goal("income"), amount: "10000000" };
+  const car = goal("purchase");
+  const old = payment("legacy", "12500", { day: "2026-12-01" });
+  const income = payment("earned", "400000");
+  const loan = payment("loan", "200000");
+  const purchase = payment("buy", "100000", { goal: car.id });
+  const repayment = payment("pay", "50000", { ref: loan.id });
+  const records = [old, income, loan, purchase, repayment];
+  const b = balance(records);
+  expect(b.ledger.map((m) => m.cash)).toEqual([
+    0n,
+    400000n,
+    600000n,
+    500000n,
+    450000n,
+  ]);
+  expect(b).toMatchObject({
+    debt: 162500n,
+    earned: 400000n,
+    spent: 100000n,
+    repaid: 50000n,
+  });
+  expect(progress(cashGoal, book(records))).toMatchObject({
+    value: 450000n,
+    percent: 4.5,
+  });
+  const reached = [
+    payment("earned", "10000000"),
+    payment("reserve", "8000000", { goal: car.id }),
+  ];
+  expect(progress(cashGoal, book(reached))).toMatchObject({
+    done: true,
+    percent: 100,
+  });
+  expect(
+    progress(cashGoal, book([...reached, { ...purchase, amount: "8000000" }])),
+  ).toMatchObject({
+    done: false,
+    value: 2000000n,
+    percent: 20,
+    remaining: 8000000n,
+  });
+});
+
+it("recalculates balances in Moroccan wall time, keeping older untimed rows stable", () => {
+  const first = payment("earned", "500");
+  const second = payment("cost", "100");
+  const earlier = payment("gift", "200", { time: "09:05" });
+  const later = payment("salary", "800", { time: "17:30" });
+  const rows = [first, second, later, earlier];
+  expect(balance(rows).ledger.map((m) => m.cash)).toEqual([
+    500n,
+    400n,
+    600n,
+    -200n,
+  ]);
+  expect(
+    balance([
+      first,
+      second,
+      later,
+      { ...earlier, time: "19:00", amount: "450" },
+    ]).ledger.map((m) => m.cash),
+  ).toEqual([500n, 400n, -400n, 50n]);
+  expect(
+    progress({ ...goal("income"), amount: "200" }, book(rows)),
+  ).toMatchObject({ value: -200n, remaining: 400n, percent: 0 });
+});
+
+it("keeps opening balances in trends but separates earned income, loan principal, sales and gifts", () => {
+  const loan = payment("loan", "300", { day: "2027-04-01" });
+  const b = balance([
+    loan,
+    payment("earned", "1001", { name: "Test" }),
+    payment("earned", "50", { name: "test" }),
+    payment("gift", "49"),
+    payment("sale", "500"),
+    payment("cost", "101"),
+    payment("advance", "99"),
+    payment("pay", "200", { ref: loan.id }),
+    payment("commitment", "6000"),
+  ]);
+  const month = report(b.ledger, "2027-05", 2000n, today);
+  expect(month.points.map((p) => p.cash)).toEqual([300n, 300n, 1500n]);
+  expect(month.points.at(-1)).toMatchObject({ debt: 100n, percent: 75 });
+  expect(month).toMatchObject({
+    incoming: 1600n,
+    outgoing: 400n,
+    repaid: 200n,
+    loans: 0n,
+    sales: 500n,
+  });
+  expect(groupAmounts(month.earned)).toEqual([{ name: "Test", value: 1051n }]);
+  const annual = report(b.ledger, "2027", 2000n, today);
+  expect(annual).toMatchObject({ incoming: 1900n, loans: 300n });
+  expect(annual.points).toHaveLength(5);
+  expect(annual.points.at(-1)?.cash).toBe(b.cash);
 });

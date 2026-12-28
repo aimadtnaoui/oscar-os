@@ -1,191 +1,143 @@
 import { useState } from "react";
-import { ArrowUpLeft, Plus } from "lucide-react";
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  ArrowLeft,
+  ChevronLeft,
+  Plus,
+  Minus,
+  X,
+} from "lucide-react";
 import {
   amount,
-  byDay,
-  general,
+  defaults,
+  isGoal,
   kinds,
-  type Entry,
+  labelKey,
+  rate,
   type Kind,
+  type LabelChange,
 } from "../../../shared/annual/model";
 import {
   balance,
-  ledgerKinds,
   obligations,
-  outflows,
-  sum,
+  type Movement,
 } from "../../../shared/annual/money";
-import { mad, number, photoUrl, title, units, type Context } from "./common";
+import { firstYear } from "../../../shared/workspace";
+import { mad, moneyNumber, title, type Context, type Save } from "./common";
+import { Bar, Payroll } from "./Details";
+import { Reports } from "./Reports";
 
-export function Rows({ rows, context }: { rows: Entry[]; context: Context }) {
-  if (!rows.length) return <p className="a-muted">لا سجلات بعد.</p>;
+type WriteProps = { save: Save; busy: boolean };
+type LedgerProps = { context: Context; rows: Movement[] };
+const tabs = ["النظرة العامة", "العمليات", "المصادر والتصنيفات", "التقارير"];
+const source = (m: Movement) =>
+  ["earned", "gift"].includes(m.entry.kind) ? m.entry.name : undefined;
+function Ledger({ context, rows }: LedgerProps) {
+  const names = new Map(context.book.entries.map((e) => [e.id, e.name]));
   return (
-    <div className="a-rows">
-      {[...rows]
-        .sort(byDay)
-        .reverse()
-        .map((e) => (
-          <button key={e.id} onClick={() => context.inspect(e)}>
-            {e.photo && <img src={photoUrl(e.photo)} alt="" />}
-            <span>
-              <strong>{title(e, context.book.entries)}</strong>
-              <small>
-                {[
-                  e.day,
-                  e.category && e.name ? e.category : "",
-                  e.month,
-                  e.note,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </small>
-            </span>
-            <bdi>
-              {e.amount !== undefined
-                ? mad(e.amount)
-                : e.count !== undefined
-                  ? number(e.count)
-                  : e.kind === "measure"
-                    ? units(e.value!)
-                    : e.done
-                      ? "مكتملة"
-                      : e.expected
-                        ? mad(e.expected)
-                        : ""}
-            </bdi>
-            <ArrowUpLeft size={15} />
-          </button>
-        ))}
+    <div className="f-ledger">
+      {rows.length === 0 ? (
+        <p>لا توجد عمليات لعرضها.</p>
+      ) : (
+        <>
+          <div className="f-columns">
+            <span>العملية</span>
+            <span>التاريخ والوقت</span>
+            <span>المبلغ</span>
+            <span>الرصيد بعدها</span>
+          </div>
+          {rows.map(({ entry: e, cash, delta }) => {
+            const name =
+              e.name ??
+              (e.ref && names.get(e.ref)) ??
+              (e.goal && names.get(e.goal)) ??
+              kinds[e.kind];
+            const Icon =
+              delta > 0n ? ArrowDownLeft : delta < 0n ? ArrowUpRight : Minus;
+            return (
+              <button key={e.id} onClick={() => context.inspect(e)}>
+                <span className="f-title">
+                  <Icon size={18} className={delta > 0n ? "f-in" : ""} />
+                  <span>
+                    <bdi>{name}</bdi>
+                    <small>
+                      {[name !== kinds[e.kind] && kinds[e.kind], e.category]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </small>
+                  </span>
+                </span>
+                <span className="f-date">
+                  <bdi>{e.day}</bdi>
+                  {e.time && (
+                    <>
+                      {" "}
+                      · <bdi>{e.time}</bdi>
+                    </>
+                  )}
+                </span>
+                <bdi className={delta > 0n ? "f-in" : ""}>
+                  <bdi dir="ltr">
+                    {delta > 0n ? "+" : ""}
+                    {moneyNumber(delta || amount(e))}
+                  </bdi>{" "}
+                  د.م.
+                  {!delta && <small> دون حركة نقدية</small>}
+                </bdi>
+                <span className="f-after">
+                  <small>الرصيد </small>
+                  <bdi>{mad(cash)}</bdi>
+                </span>
+                <ChevronLeft size={15} />
+              </button>
+            );
+          })}
+        </>
+      )}
     </div>
   );
 }
-export function Breakdown({ rows }: { rows: Entry[] }) {
-  const groups = new Map<string, bigint>();
-  for (const e of rows) {
-    const label = (e.kind === "earned" ? e.name : e.category) ?? kinds[e.kind];
-    groups.set(label, (groups.get(label) ?? 0n) + amount(e));
-  }
-  return (
-    <div className="a-break">
-      {Array.from(groups, ([label, total]) => (
-        <div key={label}>
-          <span>{label}</span>
-          <bdi>{mad(total)}</bdi>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-export function Finance({ context }: { context: Context }) {
-  const {
-    book: { entries, year, today },
-    show,
-  } = context;
-  const b = balance(entries);
-  const { open, salaries, total } = obligations(entries, year);
-  const [kind, setKind] = useState<Kind>("earned");
+function Transactions({ context, rows }: LedgerProps) {
+  const [query, setQuery] = useState("");
   const [from, setFrom] = useState("");
   const [until, setUntil] = useState("");
-  const [source, setSource] = useState("");
+  const [income, setIncome] = useState("");
   const [category, setCategory] = useState("");
   const [type, setType] = useState("");
-  const ledger = entries.filter((e) => ledgerKinds.includes(e.kind));
-  const rows = ledger.filter(
-    (e) =>
+  const search = labelKey(query);
+  const matches = rows.filter((m) => {
+    const e = m.entry;
+    return (
       (!from || e.day! >= from) &&
       (!until || e.day! <= until) &&
-      (!source || (e.kind === "earned" && e.name === source)) &&
-      (!category || e.category === category) &&
-      (!type || e.kind === type),
-  );
-  const income = rows.filter((e) => e.kind === "earned");
-  const spent = rows.filter((e) => outflows.includes(e.kind));
-  const choices = (values: (string | undefined)[]) =>
-    [...new Set(values)]
+      (!type || e.kind === type) &&
+      (!income || income === source(m)) &&
+      (!category || category === e.category) &&
+      (!search ||
+        labelKey(
+          [
+            title(e, context.book.entries),
+            e.note,
+            e.category,
+            mad(amount(e)).replaceAll(",", ""),
+          ].join(" "),
+        ).includes(search))
+    );
+  });
+  const choices = (items: (string | undefined)[]) =>
+    [...new Set(items)]
       .filter(Boolean)
       .map((v) => <option key={v}>{v}</option>);
   return (
-    <section>
-      <div className="a-cash">
-        <div>
-          <span>الرصيد الفعلي</span>
-          <strong>
-            <bdi>{mad(b.cash)}</bdi>
-          </strong>
-        </div>
-        <div>
-          <span>الرصيد الحر</span>
-          <strong>
-            <bdi>{mad(b.free)}</bdi>
-          </strong>
-        </div>
-      </div>
-      <div className="a-numbers">
-        {(
-          [
-            ["الدخل المكتسب", b.earned],
-            ["المصاريف", b.spent],
-            ["المخصّص", b.assigned],
-            ["الدين المتبقي", b.debt],
-            ["الالتزامات حتى نهاية السنة", total],
-          ] as const
-        ).map(([name, n]) => (
-          <div key={name}>
-            <small>{name}</small>
-            <bdi>{mad(n)}</bdi>
-          </div>
-        ))}
-      </div>
-      <p className="a-muted">
-        سداد الديون {mad(b.repaid)} · خارج المصاريف. الالتزامات تشمل الرواتب غير
-        المسددة.
-      </p>
-      <div className="a-tools">
-        <select
-          aria-label="نوع العملية"
-          value={kind}
-          onChange={(e) => setKind(e.target.value as Kind)}
-        >
-          {general.map((k) => (
-            <option key={k} value={k}>
-              {kinds[k]}
-            </option>
-          ))}
-        </select>
-        <button className="a-gold" onClick={() => show(kind)}>
-          <Plus size={17} />
-          تسجيل عملية
-        </button>
-      </div>
-      <details>
-        <summary>التخصيصات والالتزامات</summary>
-        {entries
-          .filter((e) => e.kind === "goal" && b.reserved.get(e.id))
-          .map((g) => (
-            <p key={g.id}>
-              {g.name} · {mad(b.reserved.get(g.id)!)}
-            </p>
-          ))}
-        {open.map((e) => (
-          <button
-            className="a-line"
-            key={e.id}
-            onClick={() => show("settle", undefined, undefined, { ref: e.id })}
-          >
-            {e.name} · {e.day} · {mad(e.amount!)} · دفع
-          </button>
-        ))}
-        {salaries
-          .filter((s) => s.left > 0n)
-          .map((s) => (
-            <p key={s.staff.id + s.month}>
-              {s.staff.name} · {s.due} · {mad(s.left)}{" "}
-              {s.due < today ? "متأخر" : ""}
-            </p>
-          ))}
-      </details>
-      <h2>سجل المعاملات</h2>
+    <>
+      <input
+        type="search"
+        aria-label="بحث في السجل"
+        placeholder="بحث بالاسم أو المبلغ أو الملاحظات"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
       <div className="a-filters">
         <label>
           من
@@ -204,14 +156,24 @@ export function Finance({ context }: { context: Context }) {
           />
         </label>
         <select
-          aria-label="المصدر"
-          value={source}
-          onChange={(e) => setSource(e.target.value)}
+          aria-label="تصفية العمليات"
+          value={type}
+          onChange={(e) => setType(e.target.value)}
         >
-          <option value="">كل مصادر الدخل</option>
-          {choices(
-            ledger.filter((e) => e.kind === "earned").map((e) => e.name),
-          )}
+          <option value="">كل العمليات</option>
+          {[...new Set(rows.map((m) => m.entry.kind))].map((k) => (
+            <option key={k} value={k}>
+              {kinds[k]}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="المصدر"
+          value={income}
+          onChange={(e) => setIncome(e.target.value)}
+        >
+          <option value="">كل المصادر</option>
+          {choices(rows.map(source))}
         </select>
         <select
           aria-label="التصنيف"
@@ -219,37 +181,307 @@ export function Finance({ context }: { context: Context }) {
           onChange={(e) => setCategory(e.target.value)}
         >
           <option value="">كل التصنيفات</option>
-          {choices(ledger.map((e) => e.category))}
-        </select>
-        <select
-          aria-label="تصفية العمليات"
-          value={type}
-          onChange={(e) => setType(e.target.value)}
-        >
-          <option value="">كل العمليات</option>
-          {ledgerKinds.map((k) => (
-            <option value={k} key={k}>
-              {kinds[k]}
-            </option>
-          ))}
+          {choices(rows.map((m) => m.entry.category))}
         </select>
       </div>
-      <div className="a-tools">
-        <span>
-          الدخل <bdi>{mad(sum(income))}</bdi>
-        </span>
-        <span>
-          المصاريف <bdi>{mad(sum(spent))}</bdi>
-        </span>
+      <div className="f-line">
+        <h2>سجل العمليات · {matches.length}</h2>
+        {(query || from || until || type || income || category) && (
+          <button
+            className="a-link"
+            onClick={() => {
+              setQuery("");
+              setFrom("");
+              setUntil("");
+              setIncome("");
+              setCategory("");
+              setType("");
+            }}
+          >
+            مسح الفلاتر
+          </button>
+        )}
       </div>
+      <Ledger context={context} rows={matches} />
+    </>
+  );
+}
+function List({
+  list,
+  names,
+  save,
+  busy,
+}: WriteProps & { list: LabelChange["list"]; names: string[] }) {
+  const [name, setName] = useState("");
+  const heading = list === "sources" ? "مصادر الدخل" : "تصنيفات المصاريف";
+  const duplicate = names.some((n) => labelKey(n) === labelKey(name));
+  return (
+    <div>
+      <h2>{heading}</h2>
+      <form
+        className="f-line"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (
+            name.trim() &&
+            !duplicate &&
+            (await save({ label: { list, name, visible: true } }))
+          )
+            setName("");
+        }}
+      >
+        <input
+          required
+          maxLength={140}
+          placeholder={list === "sources" ? "مصدر جديد" : "تصنيف جديد"}
+          aria-label={heading}
+          value={name}
+          disabled={busy}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <button className="a-link" disabled={busy || !name.trim() || duplicate}>
+          <Plus size={16} />
+          إضافة
+        </button>
+      </form>
+      {duplicate && <small>الاسم محفوظ بالفعل</small>}
+      {names.map((n) => (
+        <div className="f-line f-label" key={n}>
+          <bdi>{n}</bdi>
+          <button
+            aria-label={"إخفاء " + n}
+            title="إخفاء من الاقتراحات"
+            disabled={busy}
+            onClick={() =>
+              void save({ label: { list, name: n, visible: false } })
+            }
+          >
+            <X size={16} />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+function Obligations({
+  context,
+  totals,
+}: {
+  context: Context;
+  totals: ReturnType<typeof balance>;
+}) {
+  const {
+    book: { entries, year },
+    show,
+  } = context;
+  const { open, total } = obligations(entries, year);
+  const debts = entries.filter((e) => totals.loans.get(e.id));
+  const staff = entries.filter((e) => e.kind === "staff");
+  const teams = entries
+    .filter(isGoal)
+    .filter((g) => g.mode === "team" && staff.some((s) => s.goal === g.id));
+  return (
+    <>
       <details>
-        <summary>حسب المصدر والتصنيف</summary>
-        <h3>الدخل</h3>
-        <Breakdown rows={income} />
-        <h3>المصاريف</h3>
-        <Breakdown rows={spent} />
+        <summary>الديون القائمة · {mad(totals.debt)}</summary>
+        {debts.length === 0 && <p>لا توجد دفعات متبقية.</p>}
+        {debts.map((e) => (
+          <div key={e.id} className="f-line">
+            <button onClick={() => context.inspect(e)}>
+              {e.name} · {e.day}
+            </button>
+            <bdi>{mad(totals.loans.get(e.id)!)}</bdi>
+            <button
+              className="a-link"
+              onClick={() => show("pay", undefined, undefined, { ref: e.id })}
+            >
+              تسديد
+            </button>
+          </div>
+        ))}
+        <p>أصل الدين المسدّد خلال السنة {mad(totals.repaid)}</p>
       </details>
-      <Rows rows={rows} context={context} />
+      {!!staff.length && (
+        <details>
+          <summary>الرواتب · {staff.length}</summary>
+          {teams.map((goal) => (
+            <Payroll
+              key={goal.id}
+              context={context}
+              goal={goal}
+              rows={entries.filter((e) => e.goal === goal.id)}
+            />
+          ))}
+          {staff
+            .filter((s) => !teams.some((t) => t.id === s.goal))
+            .map((s) => (
+              <button
+                className="a-line"
+                key={s.id}
+                onClick={() => context.inspect(s)}
+              >
+                {s.name} · هدف محذوف
+              </button>
+            ))}
+        </details>
+      )}
+      <details>
+        <summary>التخصيصات والالتزامات</summary>
+        <p>
+          المخصّص {mad(totals.assigned)} · الالتزامات المتبقية {mad(total)}
+        </p>
+        {entries
+          .filter((e) => totals.reserved.get(e.id))
+          .map((e) => (
+            <p key={e.id}>
+              {e.name} · {mad(totals.reserved.get(e.id)!)}
+            </p>
+          ))}
+        {open.map((e) => (
+          <button
+            className="a-line"
+            key={e.id}
+            onClick={() => show("settle", undefined, undefined, { ref: e.id })}
+          >
+            {e.name} · {e.day} · {mad(amount(e))} · دفع
+          </button>
+        ))}
+      </details>
+    </>
+  );
+}
+export function Finance({
+  context,
+  save,
+  busy,
+}: { context: Context } & WriteProps) {
+  const {
+    book: { entries, year, catalog = defaults },
+    show,
+  } = context;
+  const [tab, setTab] = useState(0);
+  const totals = balance(entries);
+  const rows = [...totals.ledger].reverse();
+  const goal = entries.find((g) => isGoal(g) && g.mode === "income");
+  const target = goal ? amount(goal) : 0n;
+  const more: Kind[] = ["loan", "pay", "legacy", "commitment", "settle"];
+  if (year !== firstYear && !entries.some((e) => e.kind === "opening"))
+    more.push("opening");
+  const controls = (
+    <div className="a-tools f-actions">
+      <button className="a-gold" onClick={() => show("earned")}>
+        <ArrowDownLeft size={17} />
+        تسجيل دخل
+      </button>
+      <button onClick={() => show("cost")}>
+        <ArrowUpRight size={17} />
+        تسجيل مصروف
+      </button>
+      <select
+        aria-label="عملية أخرى"
+        value=""
+        onChange={(e) => show(e.target.value as Kind)}
+      >
+        <option value="" disabled>
+          عملية أخرى
+        </option>
+        {more.map((k) => (
+          <option key={k} value={k}>
+            {kinds[k]}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+  return (
+    <section className="finance">
+      <div className="f-tabs" role="group" aria-label="أقسام المالية">
+        {tabs.map((name, i) => (
+          <button key={name} aria-pressed={tab === i} onClick={() => setTab(i)}>
+            {name}
+          </button>
+        ))}
+      </div>
+      {tab === 0 && (
+        <>
+          <div className="a-cash">
+            <div>
+              <span>الرصيد النقدي</span>
+              <strong>
+                <bdi>{mad(totals.cash)}</bdi>
+              </strong>
+            </div>
+            {goal && (
+              <div className="f-target">
+                <span>
+                  الهدف السنوي · <bdi>{mad(target)}</bdi>
+                </span>
+                <Bar percent={rate(totals.cash, target)} />
+                <small>
+                  {totals.cash >= target ? (
+                    "بلغت الرصيد المستهدف"
+                  ) : (
+                    <>
+                      المتبقي <bdi>{mad(target - totals.cash)}</bdi>
+                    </>
+                  )}
+                </small>
+              </div>
+            )}
+          </div>
+          <div className="f-stats">
+            {(
+              [
+                ["الدخل المكتسب", totals.earned],
+                ["المصاريف", totals.spent],
+                ["الدين المتبقي", totals.debt],
+              ] as const
+            ).map(([name, value]) => (
+              <div key={name}>
+                <small>{name}</small>
+                <bdi>{mad(value)}</bdi>
+              </div>
+            ))}
+          </div>
+          {controls}
+          <div className="f-line">
+            <h2>أحدث العمليات</h2>
+            <button className="a-link" onClick={() => setTab(1)}>
+              السجل الكامل <ArrowLeft size={15} />
+            </button>
+          </div>
+          <Ledger context={context} rows={rows.slice(0, 5)} />
+          <Obligations context={context} totals={totals} />
+        </>
+      )}
+      {tab === 1 && (
+        <>
+          {controls}
+          <Transactions rows={rows} context={context} />
+        </>
+      )}
+      {tab === 2 && (
+        <>
+          <p>
+            الإخفاء يزيل الاسم من الاقتراحات فقط. تبقى العمليات والتقارير
+            محفوظة.
+          </p>
+          <div className="f-pair">
+            {(["sources", "categories"] as const).map((list) => (
+              <List
+                key={list}
+                list={list}
+                names={catalog[list]}
+                save={save}
+                busy={busy}
+              />
+            ))}
+          </div>
+        </>
+      )}
+      {tab === 3 && (
+        <Reports book={context.book} ledger={totals.ledger} target={target} />
+      )}
     </section>
   );
 }

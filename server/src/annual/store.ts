@@ -5,9 +5,14 @@ import type {
   ResultSetHeader,
   RowDataPacket,
 } from "mysql2/promise";
+import { firstYear } from "../../../shared/workspace.js";
 import { localDay, untilTomorrow } from "../../../shared/discipline.js";
 import {
   entry,
+  labelChange,
+  defaults,
+  labelKey,
+  type LabelChange,
   isGoal,
   requireRule as check,
   type Entry,
@@ -44,6 +49,7 @@ async function read(
   const versions: Prior[] = [];
   let initialized = false;
   for (const r of rows) {
+    if (r.entry_type === "catalog") continue;
     const value = entry.parse({
       ...(typeof r.details === "string" ? JSON.parse(r.details) : r.details),
       id: r.entity_key,
@@ -71,6 +77,7 @@ async function read(
   };
 }
 function edits(state: State, cmd: Write): Entry[] {
+  if ("label" in cmd) return [];
   const { entries, removed } = state;
   const goals = entries.filter(isGoal).filter((e) => !removed.has(e.id));
   if ("order" in cmd) {
@@ -100,6 +107,11 @@ function edits(state: State, cmd: Write): Entry[] {
     return [old];
   }
   const e = cmd.put;
+  if (cmd.year === firstYear && e.kind === "opening")
+    check(
+      e.amount === "0" || (old && old.amount === e.amount),
+      "الرصيد الافتتاحي للسنة الأولى صفر.",
+    );
   check(
     !old || (old.kind === e.kind && old.mode === e.mode && old.goal === e.goal),
     "لا يمكن تغيير نوع سجل موجود أو نقله.",
@@ -110,6 +122,44 @@ function edits(state: State, cmd: Write): Entry[] {
     "مرجع الصورة غير صالح.",
   );
   return [e];
+}
+
+// A non-UUID entity key reserves one indexed stream for cross-year preferences.
+// Its events share the journal transaction and retry key with the payment.
+async function catalog(c: PoolConnection) {
+  const [rows] = await c.execute<RowDataPacket[]>(
+    "SELECT details FROM annual_entries WHERE entity_key='catalog' ORDER BY change_id",
+  );
+  const index = (names: string[]) =>
+    new Map(names.map((n) => [labelKey(n), n]));
+  const lists = {
+    sources: index(defaults.sources),
+    categories: index(defaults.categories),
+  };
+  for (const row of rows) {
+    const { list, name, visible } = labelChange.parse(
+      typeof row.details === "string" ? JSON.parse(row.details) : row.details,
+    );
+    const key = labelKey(name);
+    if (visible) lists[list].set(key, name);
+    else lists[list].delete(key);
+  }
+  return {
+    sources: [...lists.sources.values()],
+    categories: [...lists.categories.values()],
+  };
+}
+function preference(cmd: Write): LabelChange | undefined {
+  if ("label" in cmd) return cmd.label;
+  if (!("put" in cmd && cmd.remember)) return;
+  const { kind, name, category } = cmd.put;
+  if ((kind === "earned" || kind === "gift") && name)
+    return { list: "sources", name, visible: true };
+  check(
+    (kind === "cost" || kind === "item") && category,
+    "اختر مصدرًا أو تصنيفًا صالحًا.",
+  );
+  return { list: "categories", name: category, visible: true };
 }
 
 async function write(
@@ -128,6 +178,7 @@ async function write(
     return;
   }
   if (state.revision !== cmd.revision) return "stale";
+  const label = preference(cmd);
   const changes = edits(state, cmd);
   const removing = "remove" in cmd;
   const next = new Map(state.entries.map((e) => [e.id, e]));
@@ -171,6 +222,11 @@ async function write(
     "INSERT INTO annual_changes(year_number,request_key,payload_hash) VALUES(?,?,?)",
     [cmd.year, cmd.request, hash],
   );
+  if (label)
+    await c.execute(
+      "INSERT INTO annual_entries(change_id,entity_key,entry_type,details,removed) VALUES(?,'catalog','catalog',?,0)",
+      [result.insertId, JSON.stringify(label)],
+    );
   if ("jpeg" in cmd && cmd.jpeg) {
     const bytes = Buffer.from(cmd.jpeg, "base64");
     check(
@@ -263,6 +319,7 @@ export function annual(access: OwnerAccess, key: string, input: RequestBody) {
       return {
         year,
         today,
+        catalog: await catalog(c),
         refreshMs: untilTomorrow(now),
         entries: state.entries.filter((e) => !state.removed.has(e.id)),
         initialized: state.initialized,

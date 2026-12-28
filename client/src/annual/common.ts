@@ -24,8 +24,9 @@ export function units(v: string | bigint) {
     (a % 100n ? "." + String(a % 100n).padStart(2, "0") : "")
   );
 }
-export const mad = (n: bigint | string) =>
-  units(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + " د.م.";
+export const moneyNumber = (n: bigint | string) =>
+  units(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+export const mad = (n: bigint | string) => moneyNumber(n) + " د.م.";
 export const photoUrl = (id: string) => "/api/annual/image/" + id;
 export const display = (e: Entry) => e.name ?? e.category ?? kinds[e.kind];
 export const title = (e: Entry, rows: Entry[]) => {

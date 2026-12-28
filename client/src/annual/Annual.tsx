@@ -39,6 +39,7 @@ import { EntryForm, type Draft } from "./Form";
 import { Bar, Details } from "./Details";
 import { Finance } from "./Finance";
 import "./annual.css";
+import "./finance.css";
 
 type Score = ReturnType<typeof progress>;
 function Art({ goal: g }: { goal: Goal }) {
@@ -372,6 +373,7 @@ function RecordDetail({
       <p>
         {[
           e.day,
+          e.time,
           e.end && "حتى " + e.end,
           e.month,
           e.next && "المقبل " + e.next,
@@ -535,7 +537,9 @@ export function Annual({
   const name = history
     ? "سجل التعديلات"
     : draft
-      ? (draft.original ? "تعديل " : "إضافة ") + kinds[draft.record.kind]
+      ? draft.record.kind === "earned" && !draft.original && !draft.goal
+        ? "تسجيل دخل"
+        : (draft.original ? "تعديل " : "إضافة ") + kinds[draft.record.kind]
       : view
         ? kinds[view.kind]
         : (goal?.name ?? "");
@@ -544,7 +548,7 @@ export function Annual({
       {!modal && notice}
       {warning}
       {finance ? (
-        <Finance context={context} />
+        <Finance context={context} save={save} busy={api.busy || api.stale} />
       ) : (
         <Board
           book={book}

@@ -21,7 +21,7 @@ import { anchor, periods, versionAt } from "../../../shared/discipline";
 import { useJournal } from "../discipline/useJournal";
 import { request } from "../access";
 import { mad, photoUrl, units, number, type Context } from "./common";
-import { Rows, Breakdown } from "./Finance";
+import { Rows, Breakdown } from "./Rows";
 
 export function Bar({ percent }: { percent: number | null }) {
   if (percent === null) return null;
@@ -52,7 +52,9 @@ export function Summary({
                 ? p.done
                   ? "ثمن الشراء"
                   : "المخصّص"
-                : "المحقّق"}
+                : g.mode === "income"
+                  ? "الرصيد النقدي"
+                  : "المحقّق"}
             </small>
             <bdi>{fmt(p.value)}</bdi>
           </div>
@@ -79,7 +81,7 @@ export function Summary({
 }
 
 type Props = { goal: Goal; context: Context; rows: Entry[] };
-function Payroll({
+export function Payroll({
   rows,
   goal,
   context: {
@@ -431,6 +433,10 @@ export function Details({
   const props = { rows, goal, context };
   const [kind, setKind] = useState<Kind>(actions[mode][0]!);
   const [filter, setFilter] = useState("");
+  const hasStaff = rows.some((e) => e.kind === "staff");
+  const choices =
+    mode === "team" && !hasStaff ? (["staff"] as Kind[]) : actions[mode];
+  const selected = choices.includes(kind) ? kind : choices[0]!;
   const expenses = rows.filter((e) => outflows.includes(e.kind));
   const latest = rows.filter((e) => e.kind === "treatment").at(-1);
   const photos = rows.filter((e) => e.photo);
@@ -458,7 +464,10 @@ export function Details({
       {goal.note && <p>{goal.note}</p>}
       {goal.model && <p>{goal.model}</p>}
       {mode === "income" && (
-        <p>الرصيد الفعلي {mad(balance(book.entries).cash)}</p>
+        <p>
+          يتبع الهدف الرصيد النقدي بعد كل حركة. الدخل المكتسب خلال السنة{" "}
+          {mad(balance(book.entries).earned)}
+        </p>
       )}
       {mode === "clean" && (
         <p>
@@ -488,21 +497,24 @@ export function Details({
       <div className="a-tools a-add">
         <select
           aria-label="نوع التسجيل"
-          value={kind}
+          value={selected}
           onChange={(e) => setKind(e.target.value as Kind)}
         >
-          {actions[mode].map((k) => (
+          {choices.map((k) => (
             <option key={k} value={k}>
               {kinds[k]}
             </option>
           ))}
         </select>
-        <button className="a-gold" onClick={() => show(kind, undefined, goal)}>
+        <button
+          className="a-gold"
+          onClick={() => show(selected, undefined, goal)}
+        >
           <Plus size={17} />
           تسجيل
         </button>
       </div>
-      {mode === "team" && <Payroll {...props} />}
+      {mode === "team" && hasStaff && <Payroll {...props} />}
       {mode === "debt" && <Debts {...props} />}
       {mode === "support" && <Parents {...props} />}
       {(mode === "body" || mode === "members") && <Growth {...props} />}

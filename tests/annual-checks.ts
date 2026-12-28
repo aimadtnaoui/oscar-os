@@ -112,5 +112,61 @@ export async function checkAnnual(
   await save({ remove: goal.id });
   expect(balance((await open()).entries).cash).toBe(-100n);
   expect((await post({ initial: [goal] })).status).toBe(422);
+  const gift: Entry = {
+    id: randomUUID(),
+    kind: "gift",
+    name: "one-time",
+    day,
+    time: "10:30",
+    amount: "500",
+  };
+  await save({ put: gift });
+  expect(book.catalog?.sources).not.toContain(gift.name);
+  const cost: Entry = {
+    id: randomUUID(),
+    kind: "cost",
+    name: "example",
+    category: "monthly sample",
+    day,
+    time: "11:00",
+    amount: "300",
+  };
+  const request = randomUUID(),
+    version = book.revision;
+  for (let i = 0; i < 2; i++)
+    expect(
+      (await post({ put: cost, remember: true }, request, version)).status,
+    ).toBe(200);
+  book = await open();
+  expect(
+    book.catalog?.categories.filter((n) => n === cost.category),
+  ).toHaveLength(1);
+  expect(balance(book.entries).cash).toBe(100n);
+  await save({
+    label: { list: "categories", name: cost.category!, visible: false },
+  });
+  expect(book.catalog?.categories).not.toContain(cost.category);
+  expect(book.entries.find((e) => e.id === cost.id)).toEqual(cost);
+  await save({
+    put: { ...gift, time: "11:30", amount: "450" },
+    remember: true,
+  });
+  expect(
+    balance(book.entries)
+      .ledger.slice(-2)
+      .map((m) => m.cash),
+  ).toEqual([-400n, 50n]);
+  await save({ remove: cost.id });
+  expect(balance((await open()).entries).cash).toBe(350n);
+  expect(
+    (await (await send("annual", { year, history: cost.id })).json()).map(
+      (v: { removed: boolean }) => v.removed,
+    ),
+  ).toEqual([false, true]);
+  expect(
+    (await post({ put: { ...gift, kind: "opening", id: randomUUID() } }))
+      .status,
+  ).toBe(422);
+  expect((await post({ put: { ...gift, time: "25:30" } })).status).toBe(400);
   return image;
 }
