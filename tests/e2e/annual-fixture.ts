@@ -50,6 +50,7 @@ export const test = base.extend<{
         await page.screenshot({
           path: join(process.env.OSCAR_PREVIEWS, name + ".png"),
           animations: "disabled",
+          fullPage: name.startsWith("dashboard-"),
         });
       }
     };

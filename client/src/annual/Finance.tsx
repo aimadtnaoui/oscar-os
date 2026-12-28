@@ -33,7 +33,7 @@ type LedgerProps = { context: Context; rows: Movement[] };
 const tabs = ["النظرة العامة", "العمليات", "المصادر والتصنيفات", "التقارير"];
 const source = (m: Movement) =>
   ["earned", "gift"].includes(m.entry.kind) ? m.entry.name : undefined;
-function Ledger({ context, rows }: LedgerProps) {
+export function Ledger({ context, rows }: LedgerProps) {
   const names = new Map(context.book.entries.map((e) => [e.id, e.name]));
   return (
     <div className="f-ledger">
@@ -56,7 +56,11 @@ function Ledger({ context, rows }: LedgerProps) {
             const Icon =
               delta > 0n ? ArrowDownLeft : delta < 0n ? ArrowUpRight : Minus;
             return (
-              <button key={e.id} onClick={() => context.inspect(e)}>
+              <button
+                key={e.id}
+                data-flow={delta > 0n ? "in" : delta < 0n ? "out" : "neutral"}
+                onClick={() => context.inspect(e)}
+              >
                 <span className="f-title">
                   <Icon size={18} className={delta > 0n ? "f-in" : ""} />
                   <span>
@@ -82,7 +86,7 @@ function Ledger({ context, rows }: LedgerProps) {
                     {delta > 0n ? "+" : ""}
                     {moneyNumber(delta || amount(e))}
                   </bdi>{" "}
-                  د.م.
+                  درهم
                   {!delta && <small> دون حركة نقدية</small>}
                 </bdi>
                 <span className="f-after">
@@ -359,7 +363,9 @@ export function Finance({
     book: { entries, year, catalog = defaults },
     show,
   } = context;
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState(
+    location.hash === "#finance/transactions" ? 1 : 0,
+  );
   const totals = balance(entries);
   const rows = [...totals.ledger].reverse();
   const goal = entries.find((g) => isGoal(g) && g.mode === "income");

@@ -196,6 +196,7 @@ export const defaults = {
 };
 export const labelKey = (name: string) =>
   name.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
+export const pinList = z.array(id).max(10000);
 export const input = z.union([
   z.strictObject({ year }),
   z.strictObject({ year, history: id }),
@@ -212,6 +213,7 @@ export const input = z.union([
   }),
   z.strictObject({ ...write, label: labelChange }),
   z.strictObject({ ...write, remove: id }),
+  z.strictObject({ ...write, pins: pinList }),
   z.strictObject({ ...write, order: z.array(id).min(1).max(10000) }),
   z.strictObject({ ...write, initial: z.array(entry).min(1).max(100) }),
 ]);
@@ -220,6 +222,7 @@ export type Change =
   | { put: Entry; jpeg?: string; remember?: boolean }
   | { label: LabelChange }
   | { remove: string }
+  | { pins: string[] }
   | { order: string[] }
   | { initial: Entry[] };
 export const bookSchema = z.object({
@@ -228,6 +231,7 @@ export const bookSchema = z.object({
   revision: z.int().nonnegative(),
   refreshMs: z.int().positive().optional(),
   entries: z.array(entry),
+  pins: pinList.optional(),
   catalog: z
     .object({ sources: z.array(text), categories: z.array(text) })
     .optional(),

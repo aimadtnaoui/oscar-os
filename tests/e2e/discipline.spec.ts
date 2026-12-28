@@ -102,7 +102,7 @@ test("records and corrects discipline across the dashboard, calendar and mobile 
     await button("إغلاق").click();
     await page.locator("nav a").first().click();
     await expect(
-      page.locator(".discipline-overview .ratios bdi").first(),
+      page.locator(".discipline-overview .completion bdi").first(),
     ).toHaveText("60%");
     await capture("dashboard", 1440, 900);
     await page.locator(".discipline-overview a").click();

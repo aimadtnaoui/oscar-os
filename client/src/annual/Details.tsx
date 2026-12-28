@@ -1,3 +1,4 @@
+import { nextSession } from "../../../shared/annual/dashboard";
 import { useState } from "react";
 import { Pencil, Plus, History } from "lucide-react";
 import {
@@ -203,12 +204,17 @@ function RoutineStats({
   );
 }
 
-function Trend({ values }: { values: bigint[] }) {
+export function Trend({ values, days }: { values: bigint[]; days?: string[] }) {
   if (values.length < 2) return null;
   const max = values.reduce((a, b) => (a > b ? a : b)),
     min = values.reduce((a, b) => (a < b ? a : b));
   const points = values.map((v, i) => [
-    4 + (292 * i) / (values.length - 1),
+    4 +
+      292 *
+        (days
+          ? elapsed(days[0]!, days[i]!) /
+            Math.max(1, elapsed(days[0]!, days.at(-1)!))
+          : i / (values.length - 1)),
     max === min ? 35 : 64 - Number(((v - min) * 580n) / (max - min)) / 10,
   ]);
   return (
@@ -527,7 +533,7 @@ export function Details({
           {latest ? (
             <p>
               آخر جلسة {latest.day} · منذ {elapsed(latest.day!, book.today)} يوم
-              · المقبلة {latest.next ?? "غير محددة"}
+              · المقبلة {nextSession(latest.day!)}
             </p>
           ) : (
             <p>لا جلسات بعد.</p>

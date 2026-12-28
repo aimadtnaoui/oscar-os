@@ -1,5 +1,4 @@
-import { ArrowLeft } from "lucide-react";
-import { periods, type Journal } from "../../../shared/discipline";
+import { periods } from "../../../shared/discipline";
 
 type Rates = ReturnType<typeof periods>;
 const labels = { day: "اليوم", week: "الأسبوع", month: "الشهر", year: "السنة" };
@@ -79,24 +78,5 @@ export function Dial({ score }: { score: Rates["day"] }) {
         </span>
       </div>
     </div>
-  );
-}
-
-export function Overview({ data, day }: { data: Journal; day: string }) {
-  const values = periods(data.habits, day, data.today);
-  return (
-    <section className="discipline-overview">
-      <a href="#discipline">
-        الانضباط اليومي <ArrowLeft size={18} />
-      </a>
-      <RatesList
-        values={values}
-        daily={
-          day === data.today
-            ? "اليوم"
-            : day.slice(5).split("-").reverse().join("/")
-        }
-      />
-    </section>
   );
 }

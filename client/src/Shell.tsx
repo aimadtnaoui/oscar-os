@@ -1,6 +1,6 @@
 import { Annual } from "./annual/Annual";
 import { Discipline } from "./discipline/Discipline";
-import { Dial } from "./Dial";
+
 import { useEffect, useRef, useState } from "react";
 import {
   CalendarDays,
@@ -17,11 +17,10 @@ import {
   X,
 } from "lucide-react";
 import { Brand } from "./Brand";
-import { Landscape } from "./Landscape";
+
 import { SystemStatus } from "./SystemStatus";
 import type { Access } from "./access";
-import type { Workspace, Settings } from "../../shared/workspace";
-import { yearPosition } from "./calendar";
+import type { Workspace } from "../../shared/workspace";
 
 const pages = [
   ["dashboard", "لوحة القيادة", "الرئيسية", LayoutDashboard],
@@ -34,7 +33,8 @@ const pages = [
 
 type Props = { access: Access; data: Workspace };
 const currentPage = () =>
-  pages.find((page) => page[0] === location.hash.slice(1)) ?? pages[0];
+  pages.find((page) => page[0] === location.hash.slice(1).split("/")[0]) ??
+  pages[0];
 
 function YearPicker({ access, data: { settings, years } }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -94,52 +94,6 @@ function YearPicker({ access, data: { settings, years } }: Props) {
           </button>
         )}
       </dialog>
-    </>
-  );
-}
-
-function Dashboard({ settings }: { settings: Settings }) {
-  const [today, setToday] = useState(() => new Date());
-  useEffect(() => {
-    const timer = window.setInterval(() => setToday(new Date()), 30000);
-    return () => window.clearInterval(timer);
-  }, []);
-  const { activeYear: year, timeZone } = settings;
-  const { days, elapsed, currentMonth } = yearPosition(today, timeZone, year);
-  const monthName = new Intl.DateTimeFormat("ar-MA", {
-    month: "long",
-    timeZone: "UTC",
-  });
-  return (
-    <>
-      <div className="panorama">
-        <Landscape />
-        <Dial settings={settings} />
-      </div>
-      <section className="timeline">
-        <div className="timeline-title">
-          <h2>
-            مسار السنة <b>{year}</b>
-          </h2>
-          <span>
-            الأيام المنقضية{" "}
-            <bdi dir="ltr">
-              <strong>{elapsed}</strong> / {days}
-            </bdi>
-          </span>
-        </div>
-        <progress aria-label="الأيام المنقضية" max={days} value={elapsed} />
-        <ol>
-          {Array.from({ length: 12 }, (_, month) => (
-            <li
-              key={month}
-              aria-current={month === currentMonth ? "date" : undefined}
-            >
-              {monthName.format(new Date(Date.UTC(year, month, 1)))}
-            </li>
-          ))}
-        </ol>
-      </section>
     </>
   );
 }
@@ -280,15 +234,12 @@ export function Shell(props: Props) {
         )}
         <div key={id} className="view">
           {id === "dashboard" ? (
-            <>
-              <Dashboard settings={data.settings} />
-              <Discipline
-                overview
-                key={data.settings.activeYear}
-                year={data.settings.activeYear}
-                refresh={access.refresh}
-              />
-            </>
+            <Annual
+              key={data.settings.activeYear}
+              year={data.settings.activeYear}
+              refresh={access.refresh}
+              dashboard={data.settings}
+            />
           ) : id === "discipline" ? (
             <Discipline
               key={data.settings.activeYear}
