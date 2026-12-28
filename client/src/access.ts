@@ -61,6 +61,7 @@ export function useAccess() {
       if (event.persisted) onShow();
     };
     window.addEventListener("online", onShow);
+    window.addEventListener("oscar-expired", onShow);
     window.addEventListener("pageshow", restore);
     document.addEventListener("visibilitychange", onShow);
     const initial = window.setTimeout(refresh, 0);
@@ -68,6 +69,7 @@ export function useAccess() {
       window.clearTimeout(initial);
       channel.current?.close();
       window.removeEventListener("online", onShow);
+      window.removeEventListener("oscar-expired", onShow);
       window.removeEventListener("pageshow", restore);
       document.removeEventListener("visibilitychange", onShow);
     };
@@ -127,7 +129,7 @@ export function useAccess() {
         path === "logout" ? null : workspace.parse(await response.json()),
       );
       if (path === "years" || path === "settings") setSaved(true);
-      channel.current?.postMessage("refresh");
+      channel.current?.postMessage(path === "logout" ? "logout" : "refresh");
     } catch {
       setError(
         path === "login"
