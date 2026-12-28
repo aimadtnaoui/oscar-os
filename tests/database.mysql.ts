@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { engines, isolatedDatabase } from "./isolated";
 import { checkOwner } from "./owner-checks";
 import { channel } from "node:diagnostics_channel";
@@ -15,6 +16,9 @@ import { createApp } from "../server/src/app";
 import { centimes } from "../server/src/centimes";
 import { createDatabase } from "../server/src/database/database";
 import {
+  migrateAtStartup,
+  approvalFrom,
+  schemaReadiness,
   readMigrations,
   runMigrations,
 } from "../server/src/database/migrations";
@@ -34,34 +38,54 @@ describe.each(engines)("InnoDB $version", ({ version, image }) => {
   let isolated: Awaited<ReturnType<typeof isolatedDatabase>>;
   let db: ReturnType<typeof createDatabase>;
   let directory: string;
+  let base: number;
+  const filename = (offset: number, part: string) =>
+    String(base + offset).padStart(4, "0") + "_" + part + ".sql";
 
   beforeAll(async () => {
     isolated = await isolatedDatabase(image);
     db = isolated.db;
     const migrations = await readMigrations("database/migrations");
-    expect(migrations).toHaveLength(11);
+    base = migrations.length;
     directory = await mkdtemp(join(tmpdir(), "oscar-mysql-"));
     for (const file of migrations)
       await writeFile(join(directory, file.name), file.sql);
-    await writeFile(join(directory, "0012_samples.sql"), schema);
+    await writeFile(join(directory, filename(1, "samples")), schema);
     await writeFile(
-      join(directory, "0013_links.sql"),
+      join(directory, filename(2, "links")),
       `CREATE TABLE test_links (
     sample_id INT NOT NULL, FOREIGN KEY (sample_id) REFERENCES test_samples(id)
   ) ENGINE=InnoDB`,
     );
-    expect(await runMigrations(db, directory)).toBe(13);
+    expect(await runMigrations(db, directory)).toBe(base + 2);
     await db.withSession(async (_, connection) => {
       const [tables] = await connection.query("SHOW TABLES");
       expect(tables).toEqual([]);
     });
-    // Same lifecycle as db:migrate -- --apply, including immediate pool shutdown.
-    const cli = createDatabase(isolated.url, isolated.serverKey);
-    try {
-      expect(await runMigrations(cli, directory, true)).toBe(13);
-    } finally {
-      await cli.close();
-    }
+    // A new database becomes an existing installation. The second startup
+    // must not even rewrite a timestamp in its historical prefix.
+    expect(await schemaReadiness(db, migrations)()).toBe(false);
+    expect(await isolated.bootstrap()).toBe(base);
+    const snapshot = () =>
+      db.withSession(
+        async (_, c) =>
+          (
+            await c.query(
+              "SELECT name, checksum, CAST(started_at AS CHAR), CAST(applied_at AS CHAR) FROM oscar_migrations ORDER BY name LIMIT " +
+                base,
+            )
+          )[0],
+      );
+    const original = await snapshot();
+    expect(await migrateAtStartup(db, migrations)).toBe(0);
+    const upgrade = await readMigrations(directory);
+    const instances = await Promise.all([
+      migrateAtStartup(db, upgrade),
+      migrateAtStartup(db, upgrade),
+    ]);
+    expect(instances.sort()).toEqual([0, 2]);
+    expect(await snapshot()).toEqual(original);
+    expect(await schemaReadiness(db, migrations)()).toBe(false);
   });
 
   afterAll(async () => {
@@ -123,7 +147,10 @@ describe.each(engines)("InnoDB $version", ({ version, image }) => {
       verbs.push(query.trim().split(/\s+/)[0] ?? "");
     };
     for (const ch of channels) ch.subscribe(capture);
-    const server = createApp("client/public", db.ready).listen(0, "127.0.0.1");
+    const server = createApp(
+      "client/public",
+      schemaReadiness(db, await readMigrations(directory)),
+    ).listen(0, "127.0.0.1");
     try {
       await once(server, "listening");
       const address = server.address();
@@ -134,7 +161,7 @@ describe.each(engines)("InnoDB $version", ({ version, image }) => {
       );
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ status: "ok" });
-      expect(verbs).toEqual(["SELECT"]);
+      expect(new Set(verbs)).toEqual(new Set(["SELECT"]));
     } finally {
       for (const ch of channels) ch.unsubscribe(capture);
       await server[Symbol.asyncDispose]();
@@ -260,6 +287,23 @@ describe.each(engines)("InnoDB $version", ({ version, image }) => {
     });
   });
 
+  it.runIf(version === "12.3.4")(
+    "rejects an incompatible startup before listening without leaking secrets",
+    () => {
+      // The built release does not know the test-only migrations in this database.
+      const child = spawnSync(process.execPath, ["dist/server/src/index.js"], {
+        env: { DATABASE_URL: isolated.url, NODE_ENV: "production" },
+        timeout: 10000,
+        encoding: "utf8",
+      });
+      expect(child.status).toBe(1);
+      expect(child.stdout).toBe("");
+      expect(child.stderr.trim()).toBe(
+        "Startup blocked. Migration history needs review",
+      );
+    },
+  );
+
   it("rejects edits to applied migrations", async () => {
     const copy = await mkdtemp(join(tmpdir(), "oscar-drift-"));
     await writeFile(
@@ -269,8 +313,35 @@ describe.each(engines)("InnoDB $version", ({ version, image }) => {
     await expect(runMigrations(db, copy, true)).rejects.toThrow("history");
   });
 
-  it("blocks a retry when DDL committed but the journal was not finalized", async () => {
-    const name = "0014_interrupted.sql";
+  it("rejects a changed checksum under the original name and detects live drift", async () => {
+    const file = join(directory, filename(1, "samples"));
+    const plan = await readMigrations(directory);
+    const ready = schemaReadiness(db, plan);
+    await writeFile(file, schema.replace("value BIGINT", "value INT"));
+    try {
+      await expect(runMigrations(db, directory, true)).rejects.toThrow(
+        "history",
+      );
+      expect(await schemaReadiness(db, await readMigrations(directory))()).toBe(
+        false,
+      );
+    } finally {
+      await writeFile(file, schema);
+    }
+    await db.withSession(async (_, c) => {
+      await c.query("ALTER TABLE test_samples MODIFY value BIGINT NULL");
+      try {
+        expect(await ready()).toBe(false);
+        await expect(migrateAtStartup(db, plan)).rejects.toThrow("schema");
+      } finally {
+        await c.query("ALTER TABLE test_samples MODIFY value BIGINT NOT NULL");
+      }
+    });
+    expect(await ready()).toBe(true);
+  });
+
+  it("blocks an interrupted DDL, recovers without replay and preserves new records", async () => {
+    const name = filename(3, "interrupted");
     const sql =
       "CREATE TABLE test_interrupted (id INT PRIMARY KEY) ENGINE=InnoDB";
     await writeFile(join(directory, name), sql);
@@ -299,5 +370,105 @@ describe.each(engines)("InnoDB $version", ({ version, image }) => {
     });
     await expect(runMigrations(db, directory)).rejects.toThrow("history");
     await expect(runMigrations(db, directory, true)).rejects.toThrow("history");
+    const plan = await readMigrations(directory);
+    const ready = schemaReadiness(db, plan);
+    expect(await ready()).toBe(false);
+    await db.withSession(async (_, c) => {
+      await c.query("INSERT INTO test_interrupted VALUES (42)");
+    });
+    const approval = approvalFrom([
+      "--recover",
+      name,
+      file.checksum,
+      "--restored-backup=test",
+    ]);
+    await expect(
+      runMigrations(db, directory, { ...approval, checksum: "0".repeat(64) }),
+    ).rejects.toThrow("approval");
+    expect(await runMigrations(db, directory, approval)).toBe(1);
+    expect(await ready()).toBe(true);
+    expect(await migrateAtStartup(db, plan)).toBe(0);
+    await db.withSession(async (_, c) => {
+      expect((await c.query("SELECT id FROM test_interrupted"))[0]).toEqual([
+        { id: 42 },
+      ]);
+    });
+  });
+
+  it("recovers a stop before DDL only after explicit approval", async () => {
+    const number = (await readMigrations(directory)).length - base + 1;
+    const name = filename(number, "before_ddl");
+    await writeFile(
+      join(directory, name),
+      "CREATE TABLE test_before_ddl (id INT PRIMARY KEY) ENGINE=InnoDB",
+    );
+    const plan = await readMigrations(directory);
+    const file = plan.at(-1)!;
+    await db.withSession(async (_, c) => {
+      await c.execute(
+        "INSERT INTO oscar_migrations (name,checksum,started_at) VALUES (?,?,UTC_TIMESTAMP(6))",
+        [name, file.checksum],
+      );
+    });
+    await expect(migrateAtStartup(db, plan)).rejects.toThrow("history");
+    const approval = approvalFrom([
+      "--recover",
+      name,
+      file.checksum,
+      "--restored-backup=test",
+    ]);
+    expect(await runMigrations(db, directory, approval)).toBe(1);
+    expect(await schemaReadiness(db, plan)()).toBe(true);
+    await expect(runMigrations(db, directory, approval)).rejects.toThrow(
+      "history",
+    );
+  });
+
+  it("requires approval and a restore reference, then fails closed on an unsuccessful DDL", async () => {
+    const number = (await readMigrations(directory)).length - base + 1;
+    const name = filename(number, "add_note.manual");
+    await writeFile(
+      join(directory, name),
+      "ALTER TABLE test_samples ADD COLUMN note VARCHAR(80) NULL;",
+    );
+    const plan = await readMigrations(directory);
+    const file = plan.at(-1)!;
+    const ready = schemaReadiness(db, plan);
+    await expect(migrateAtStartup(db, plan)).rejects.toThrow("approval");
+    await expect(runMigrations(db, directory, true)).rejects.toThrow(
+      "approval",
+    );
+    expect(await ready()).toBe(false);
+    expect(await runMigrations(db, directory)).toBe(1);
+    const approval = approvalFrom([
+      "--approve",
+      name,
+      file.checksum,
+      "--restored-backup=test",
+    ]);
+    await expect(
+      runMigrations(db, directory, { ...approval, restoredBackup: "" }),
+    ).rejects.toThrow("approval");
+    expect(await runMigrations(db, directory, approval)).toBe(1);
+    expect(await ready()).toBe(true);
+    const bad = filename(number + 1, "broken");
+    await writeFile(
+      join(directory, bad),
+      "CREATE TABLE test_broken (id INT PRIMARY KEY, FOREIGN KEY (id) REFERENCES test_missing(id)) ENGINE=InnoDB;",
+    );
+    const broken = await readMigrations(directory);
+    await expect(migrateAtStartup(db, broken)).rejects.toThrow();
+    await expect(migrateAtStartup(db, broken)).rejects.toThrow("history");
+    expect(await schemaReadiness(db, broken)()).toBe(false);
+    await db.withSession(async (_, c) => {
+      expect(
+        (
+          await c.execute(
+            "SELECT applied_at FROM oscar_migrations WHERE name=?",
+            [bad],
+          )
+        )[0],
+      ).toEqual([{ applied_at: null }]);
+    });
   });
 });

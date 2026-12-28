@@ -1,6 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
+import {
+  migrateAtStartup,
+  readMigrations,
+  runMigrations,
+} from "../server/src/database/migrations.js";
 import { createDatabase } from "../server/src/database/database.js";
 
 // Never consume DATABASE_URL. All test data lives on a fresh tmpfs volume.
@@ -92,6 +97,21 @@ export async function isolatedDatabase(image: string) {
       db,
       url,
       serverKey,
+      async bootstrap() {
+        const directory = "database/migrations";
+        const plan = await readMigrations(directory);
+        if (!plan.some((f) => f.manual)) return migrateAtStartup(db, plan);
+        // Only this fresh disposable tmpfs database can use synthetic approvals.
+        for (const file of plan) {
+          await runMigrations(db, directory, {
+            action: "approve",
+            name: file.name,
+            checksum: file.checksum,
+            restoredBackup: "empty-test-fixture",
+          });
+        }
+        return plan.length;
+      },
       async close() {
         try {
           await db.close();

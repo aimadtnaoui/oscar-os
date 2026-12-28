@@ -3,6 +3,10 @@ import manifest from "./package.json" with { type: "json" };
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { runtimeDatabase } from "./server/src/database/database.js";
+import {
+  readMigrations,
+  schemaReadiness,
+} from "./server/src/database/migrations.js";
 import { createApi } from "./server/src/api.js";
 
 export default defineConfig({
@@ -12,12 +16,17 @@ export default defineConfig({
     react(),
     {
       name: "oscar-dev-api",
-      configureServer(server) {
+      async configureServer(server) {
         const database = runtimeDatabase();
         server.middlewares.use(
           "/api",
           createApi(
-            database.ready,
+            "withSession" in database
+              ? schemaReadiness(
+                  database,
+                  await readMigrations("database/migrations"),
+                )
+              : database.ready,
             ownerAccess(database, "http://localhost:5173"),
           ),
         );

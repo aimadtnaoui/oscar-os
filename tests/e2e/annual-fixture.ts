@@ -4,7 +4,6 @@ import { once } from "node:events";
 import { join } from "node:path";
 import { createApp } from "../../server/src/app";
 import { hashPassword } from "../../server/src/owner/password";
-import { runMigrations } from "../../server/src/database/migrations";
 import { engines, isolatedDatabase } from "../isolated";
 
 export const test = base.extend<{
@@ -59,7 +58,7 @@ export const test = base.extend<{
       const addr = server.address();
       if (!addr || typeof addr === "string") throw new Error();
       access.origin = "http://127.0.0.1:" + addr.port;
-      await runMigrations(isolated.db, "database/migrations", true);
+      await isolated.bootstrap();
       await page.clock.setFixedTime(new Date("2027-04-15T09:30Z"));
       await page.goto(access.origin + "/#goals");
       await page.locator("#password").fill(password);
