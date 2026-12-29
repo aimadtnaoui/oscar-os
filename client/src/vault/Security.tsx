@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
   Eye,
   EyeOff,
-  KeyRound,
+  Settings2,
   LockKeyhole,
   Plus,
   Paperclip,
@@ -16,17 +16,11 @@ import {
   type Stored,
 } from "../../../shared/vault";
 import { api, putFile, message, Problem, type Shelf } from "./shelf";
-import {
-  setup,
-  unlock,
-  recover,
-  encryptItem,
-  decryptItem,
-  protect,
-  reveal,
-  fits,
-} from "./crypto";
+import { encryptItem, decryptItem, protect, reveal, fits } from "./crypto";
 
+import { Gate, KeySettings } from "./Protection";
+import { keyInfo, type Access } from "./access";
+import type { KeyInfo } from "../../../shared/vault-access";
 const schema = z.strictObject({
   title: z.string(),
   folder: z.string(),
@@ -48,24 +42,9 @@ function blank(): Item {
     files: [],
   };
 }
-type Pending = Awaited<ReturnType<typeof setup>>;
 const idle = 300000;
-type SessionKeys = { doc: Of<"keys">; revision: number };
-type Access = { master: CryptoKey; authorization: string };
-async function keyInfo(signal: AbortSignal): Promise<SessionKeys | null> {
-  const data = await (await api("/security/keys", { signal })).json();
-  if (data === null) return null;
-  const doc = documentSchema.parse(data.doc);
-  if (
-    doc.kind !== "keys" ||
-    !Number.isSafeInteger(data.revision) ||
-    data.revision < 1
-  )
-    throw Error();
-  return { doc, revision: data.revision };
-}
 async function saveEnvelope(
-  doc: Of<"keys"> | Of<"secret">,
+  doc: Of<"secret">,
   revision: number,
   signal: AbortSignal,
   authorization?: string,
@@ -133,22 +112,18 @@ function Session({ s, lock }: { s: Shelf; lock: () => void }) {
   const [entries, set] = useState<Item[]>([]),
     [access, open] = useState<Access>(),
     [damaged, mark] = useState<string[]>([]),
-    [keys, configured] = useState<boolean>(),
-    [pending, prepare] = useState<Pending>();
-  const [recovery, reset] = useState(false),
-    [error, fail] = useState(""),
-    [busy, work] = useState(false);
-
+    [info, configured] = useState<KeyInfo & { controller: AbortController }>(),
+    [error, fail] = useState("");
   const broadcast = useRef<BroadcastChannel | null>(null);
-  const lifetime = useRef<AbortController | null>(null);
+
   const close = useRef(lock);
   useEffect(() => {
     const controller = new AbortController();
-    lifetime.current = controller;
+
     const signal = controller.signal;
     void keyInfo(signal)
       .then((value) => {
-        if (!signal.aborted) configured(!!value);
+        if (!signal.aborted) configured({ ...value, controller });
       })
       .catch(() => {
         if (!signal.aborted) fail("تعذّر التحقق من إعدادات الخزنة.");
@@ -201,69 +176,25 @@ function Session({ s, lock }: { s: Shelf; lock: () => void }) {
       channel?.close();
     };
   }, []);
-  async function enter(pass: string, code: string) {
-    if (busy) return;
-    const signal = lifetime.current!.signal;
-    work(true);
-    fail("");
-    try {
-      // Always fetch fresh envelopes. A locked tab must never unlock from cached keys.
-      const current = await keyInfo(signal);
-      if (Boolean(current) !== keys) {
-        lock();
-        return;
-      }
-      let revision = current?.revision ?? 0;
-      let credentials: Awaited<ReturnType<typeof unlock>>;
-      if (pending) {
-        revision = await saveEnvelope(pending.keys, 0, signal);
-        credentials = pending;
-        signal.throwIfAborted();
-        broadcast.current?.postMessage("vault-rotated");
-        configured(true);
-        prepare(undefined);
-      } else if (!current) {
-        const result = await setup(pass);
-        signal.throwIfAborted();
-        prepare(result);
-        return;
-      } else if (recovery) {
-        const result = await recover(current.doc, code, pass);
-        signal.throwIfAborted();
-        revision = await saveEnvelope(
-          result.keys,
-          revision,
-          signal,
-          "Vault " + revision + "." + result.resetGrant,
-        );
-        credentials = result;
-        signal.throwIfAborted();
-        broadcast.current?.postMessage("vault-rotated");
-        reset(false);
-      } else credentials = await unlock(current.doc, pass);
-      signal.throwIfAborted();
-      const auth = {
-        master: credentials.master,
-        authorization: "Vault " + revision + "." + credentials.grant,
-      };
-      const result = await readItems(auth, signal);
-      signal.throwIfAborted();
-      set(result.items);
-      mark(result.damaged);
-      open(auth);
-      prepare(undefined);
-    } catch (e) {
-      if (!signal.aborted)
-        fail(
-          e instanceof Problem
-            ? message(e)
-            : "تعذّر فتح الخزنة. تحقق من المفتاح وسلامة البيانات ودعم المتصفح.",
-        );
-    } finally {
-      if (!signal.aborted) work(false);
-    }
+  async function enter(auth: Access, changed: boolean) {
+    const controller = info!.controller;
+    const signal = controller.signal;
+    signal.throwIfAborted();
+    if (changed) broadcast.current?.postMessage("vault-rotated");
+    const result = await readItems(auth, signal);
+    signal.throwIfAborted();
+    set(result.items);
+    mark(result.damaged);
+    open(auth);
   }
-  if (keys === undefined)
+  function renew(auth: Access) {
+    const controller = info!.controller;
+    const signal = controller.signal;
+    signal.throwIfAborted();
+    broadcast.current?.postMessage("vault-rotated");
+    open(auth);
+  }
+  if (!info)
     return error ? (
       <div role="alert">
         {error}
@@ -277,119 +208,27 @@ function Session({ s, lock }: { s: Shelf; lock: () => void }) {
       <Unlocked
         s={s}
         access={access}
+        renew={renew}
         damaged={damaged}
         entries={entries}
         set={set}
         lock={lock}
-        lifetime={lifetime}
+        lifetime={info.controller}
       />
     );
   return (
-    <div className="v-lock">
-      <LockKeyhole />
-      <h2>
-        {pending
-          ? "مفتاح الاسترجاع"
-          : recovery
-            ? "استرجاع الخزنة"
-            : keys
-              ? "خزنتي الخاصة"
-              : "إنشاء خزنتي الخاصة"}
-      </h2>
-      <p>
-        كلمة مرور مستقلة عن تسجيل الدخول. فقدانها مع مفتاح الاسترجاع قد يفقدك
-        البيانات نهائيًا.
-      </p>
-      {pending ? (
-        <>
-          <p>احفظ هذا المفتاح خارج الموقع في مكان آمن. لن يظهر مجددًا.</p>
-          <code dir="ltr">{pending.code}</code>
-          <button
-            className="v-gold"
-            disabled={busy}
-            onClick={() => void enter("", "")}
-          >
-            حفظت المفتاح · تفعيل الخزنة
-          </button>
-          <button onClick={lock}>إلغاء</button>
-        </>
-      ) : (
-        <form
-          autoComplete="off"
-          key={String(recovery)}
-          onSubmit={(e) => {
-            e.preventDefault();
-            const form = e.currentTarget;
-            const data = new FormData(form);
-            const password = String(data.get("password"));
-            if ((!keys || recovery) && password !== data.get("repeat")) {
-              fail("كلمتا المرور غير متطابقتين.");
-              return;
-            }
-            form.reset();
-            void enter(password, String(data.get("code") ?? ""));
-          }}
-        >
-          {recovery && (
-            <input
-              type="password"
-              name="code"
-              autoComplete="off"
-              required
-              placeholder="مفتاح الاسترجاع"
-            />
-          )}
-          <input
-            type="password"
-            name="password"
-            autoComplete="off"
-            required
-            minLength={12}
-            placeholder={recovery ? "كلمة مرور جديدة" : "كلمة مرور الخزنة"}
-          />
-          {(!keys || recovery) && (
-            <>
-              <small>استخدم عبارة فريدة من 12 حرفًا على الأقل</small>
-              <input
-                type="password"
-                name="repeat"
-                autoComplete="off"
-                required
-                placeholder="تأكيد كلمة المرور"
-              />
-            </>
-          )}
-          <button disabled={busy} className="v-gold">
-            <KeyRound />
-            {busy
-              ? "جارٍ التحقق…"
-              : recovery
-                ? "استرجاع"
-                : keys
-                  ? "فتح الخزنة"
-                  : "إنشاء مفتاح الاسترجاع"}
-          </button>
-          {keys && (
-            <button
-              disabled={busy}
-              type="button"
-              onClick={() => {
-                reset(!recovery);
-                fail("");
-              }}
-            >
-              {recovery ? "رجوع" : "استخدام مفتاح الاسترجاع"}
-            </button>
-          )}
-        </form>
-      )}
-      {error && <p role="alert">{error}</p>}
-    </div>
+    <Gate
+      info={info}
+      signal={info.controller.signal}
+      enter={enter}
+      lock={lock}
+    />
   );
 }
 function Unlocked({
   s,
   access: { master, authorization },
+  renew,
   damaged,
   entries,
   set,
@@ -398,18 +237,30 @@ function Unlocked({
 }: {
   s: Shelf;
   access: Access;
+  renew: (auth: Access) => void;
   damaged: string[];
   entries: Item[];
   set: (items: Item[]) => void;
   lock: () => void;
-  lifetime: React.RefObject<AbortController | null>;
+  lifetime: AbortController;
 }) {
   // Revocation is enforced by the API for every operation. A heartbeat also
   // removes already rendered state on a different device even if it is idle.
   const close = useRef(lock);
+  const [settings, manage] = useState<KeyInfo>();
+  async function refresh(grant: string) {
+    const current = await keyInfo(lifetime.signal);
+    lifetime.signal.throwIfAborted();
+    if (
+      !current.keys ||
+      !grant.startsWith("Vault " + current.keys.revision + ".")
+    )
+      return lock();
+    manage(current);
+  }
   const panel = useRef<HTMLFieldSetElement>(null);
   useEffect(() => {
-    const controller = lifetime.current!;
+    const controller = lifetime;
     const signal = controller.signal;
     let pending = false;
     const expire = () => {
@@ -498,7 +349,7 @@ function Unlocked({
     fn: (signal: AbortSignal) => Promise<void>,
   ) {
     if (busy) return;
-    const signal = lifetime.current!.signal;
+    const signal = lifetime.signal;
     work(name);
     fail("");
     done(false);
@@ -577,165 +428,198 @@ function Unlocked({
           <LockKeyhole />
           قفل الآن
         </button>
+        {!settings && (
+          <button
+            disabled={!!busy}
+            onClick={() => {
+              toggle(-1);
+              void task("جارٍ التحقق…", () => refresh(authorization));
+            }}
+          >
+            <Settings2 />
+            إعدادات الحماية
+          </button>
+        )}
         <small>قفل تلقائي بعد 5 دقائق من الخمول</small>
       </div>
-      {damaged.map((id) => (
-        <p role="alert" key={id}>
-          تعذّرت قراءة العنصر <bdi>{id}</bdi> بسبب تلف بياناته. بقي السجل المشفّر
-          دون تغيير.
-        </p>
-      ))}
-      <fieldset ref={panel} disabled={!!busy} className="v-split">
-        <div>
-          <div className="v-tools">
-            <button onClick={() => select(blank())}>
-              <Plus />
-              عنصر جديد
-            </button>
-            <select
-              aria-label="المجلدات"
-              value={folder}
-              onChange={(e) => filter(e.target.value)}
-            >
-              <option value="">كل المجلدات</option>
-              {names("folder")}
-            </select>
-            <select
-              aria-label="التصنيفات"
-              value={category}
-              onChange={(e) => choose(e.target.value)}
-            >
-              <option value="">كل التصنيفات</option>
-              {names("category")}
-            </select>
-          </div>
-          <div className="v-list">
-            {entries
-              .filter(
-                (d) =>
-                  (!folder || d.folder === folder) &&
-                  (!category || d.category === category),
-              )
-              .map((d) => (
-                <button
-                  aria-pressed={d.id === draft.id}
-                  key={d.id}
-                  onClick={() => select(d)}
-                >
-                  {d.title}
-                </button>
-              ))}
-          </div>
-        </div>
-        <div className="v-detail" spellCheck={false}>
-          <input
-            autoComplete="off"
-            placeholder="عنوان العنصر"
-            value={draft.title}
-            onChange={(e) => edit({ ...draft, title: e.target.value })}
+      {settings ? (
+        <fieldset ref={panel} className="v-manage">
+          <KeySettings
+            info={settings}
+            renew={async (auth) => {
+              renew(auth);
+              try {
+                await refresh(auth.authorization);
+              } catch {
+                if (!lifetime.signal.aborted) lock();
+              }
+            }}
+            signal={lifetime.signal}
+            back={() => manage(undefined)}
           />
-          <div className="v-line">
-            {(["folder", "category"] as const).map((k) => (
-              <label key={k}>
-                <input
-                  autoComplete="off"
-                  placeholder={k === "folder" ? "مجلد" : "تصنيف"}
-                  list={"v-" + k}
-                  value={draft[k]}
-                  onChange={(e) => edit({ ...draft, [k]: e.target.value })}
-                />
-                <datalist id={"v-" + k}>{names(k)}</datalist>
-              </label>
-            ))}
-          </div>
-          {draft.fields.map((f, i) => (
-            <div key={i} className="v-field">
+        </fieldset>
+      ) : (
+        <>
+          {damaged.map((id) => (
+            <p role="alert" key={id}>
+              تعذّرت قراءة العنصر <bdi>{id}</bdi> بسبب تلف بياناته. بقي السجل
+              المشفّر دون تغيير.
+            </p>
+          ))}
+          <fieldset ref={panel} disabled={!!busy} className="v-split">
+            <div>
+              <div className="v-tools">
+                <button onClick={() => select(blank())}>
+                  <Plus />
+                  عنصر جديد
+                </button>
+                <select
+                  aria-label="المجلدات"
+                  value={folder}
+                  onChange={(e) => filter(e.target.value)}
+                >
+                  <option value="">كل المجلدات</option>
+                  {names("folder")}
+                </select>
+                <select
+                  aria-label="التصنيفات"
+                  value={category}
+                  onChange={(e) => choose(e.target.value)}
+                >
+                  <option value="">كل التصنيفات</option>
+                  {names("category")}
+                </select>
+              </div>
+              <div className="v-list">
+                {entries
+                  .filter(
+                    (d) =>
+                      (!folder || d.folder === folder) &&
+                      (!category || d.category === category),
+                  )
+                  .map((d) => (
+                    <button
+                      aria-pressed={d.id === draft.id}
+                      key={d.id}
+                      onClick={() => select(d)}
+                    >
+                      {d.title}
+                    </button>
+                  ))}
+              </div>
+            </div>
+            <div className="v-detail" spellCheck={false}>
               <input
                 autoComplete="off"
-                placeholder="اسم الحقل"
-                value={f.label}
-                onChange={(e) => update(i, { label: e.target.value })}
+                placeholder="عنوان العنصر"
+                value={draft.title}
+                onChange={(e) => edit({ ...draft, title: e.target.value })}
               />
-              {shown === i ? (
-                <textarea
-                  autoComplete="off"
-                  dir="auto"
-                  placeholder="القيمة"
-                  value={f.value}
-                  onChange={(e) => update(i, { value: e.target.value })}
-                />
-              ) : (
+              <div className="v-line">
+                {(["folder", "category"] as const).map((k) => (
+                  <label key={k}>
+                    <input
+                      autoComplete="off"
+                      placeholder={k === "folder" ? "مجلد" : "تصنيف"}
+                      list={"v-" + k}
+                      value={draft[k]}
+                      onChange={(e) => edit({ ...draft, [k]: e.target.value })}
+                    />
+                    <datalist id={"v-" + k}>{names(k)}</datalist>
+                  </label>
+                ))}
+              </div>
+              {draft.fields.map((f, i) => (
+                <div key={i} className="v-field">
+                  <input
+                    autoComplete="off"
+                    placeholder="اسم الحقل"
+                    value={f.label}
+                    onChange={(e) => update(i, { label: e.target.value })}
+                  />
+                  {shown === i ? (
+                    <textarea
+                      autoComplete="off"
+                      dir="auto"
+                      placeholder="القيمة"
+                      value={f.value}
+                      onChange={(e) => update(i, { value: e.target.value })}
+                    />
+                  ) : (
+                    <input
+                      type="password"
+                      placeholder="القيمة"
+                      autoComplete="off"
+                      value={f.value}
+                      readOnly={f.value.includes("\n")}
+                      onChange={(e) => update(i, { value: e.target.value })}
+                    />
+                  )}
+                  <button
+                    aria-label={shown === i ? "إخفاء" : "إظهار"}
+                    onClick={() => toggle(shown === i ? -1 : i)}
+                  >
+                    {shown === i ? <EyeOff /> : <Eye />}
+                  </button>
+                </div>
+              ))}
+              <div className="v-tools">
+                <button
+                  onClick={() =>
+                    edit({
+                      ...draft,
+                      fields: [...draft.fields, { label: "", value: "" }],
+                    })
+                  }
+                >
+                  <Plus />
+                  حقل
+                </button>
+                <button onClick={() => file.current?.click()}>
+                  <Paperclip />
+                  مرفق مشفّر
+                </button>
                 <input
-                  type="password"
-                  placeholder="القيمة"
-                  autoComplete="off"
-                  value={f.value}
-                  readOnly={f.value.includes("\n")}
-                  onChange={(e) => update(i, { value: e.target.value })}
+                  hidden
+                  type="file"
+                  ref={file}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f)
+                      void task("تشفير ورفع…", (signal) => attach(f, signal));
+                  }}
                 />
-              )}
-              <button
-                aria-label={shown === i ? "إخفاء" : "إظهار"}
-                onClick={() => toggle(shown === i ? -1 : i)}
-              >
-                {shown === i ? <EyeOff /> : <Eye />}
-              </button>
+              </div>
+              {draft.files.map((f) => (
+                <button
+                  key={f.id}
+                  onClick={() =>
+                    void task("التحقق وفك التشفير…", (signal) => get(f, signal))
+                  }
+                >
+                  <ArrowDownToLine />
+                  {f.name}
+                </button>
+              ))}
+              <div className="v-line">
+                <button
+                  className="v-gold"
+                  disabled={!draft.title.trim()}
+                  onClick={() => void task("جارٍ التشفير…", save)}
+                >
+                  تشفير وحفظ
+                </button>
+                <small role="status">
+                  {busy ||
+                    (changed ? "تعديلات غير محفوظة" : saved ? "تم الحفظ" : "")}
+                </small>
+              </div>
+              {error && <p role="alert">{error}</p>}
             </div>
-          ))}
-          <div className="v-tools">
-            <button
-              onClick={() =>
-                edit({
-                  ...draft,
-                  fields: [...draft.fields, { label: "", value: "" }],
-                })
-              }
-            >
-              <Plus />
-              حقل
-            </button>
-            <button onClick={() => file.current?.click()}>
-              <Paperclip />
-              مرفق مشفّر
-            </button>
-            <input
-              hidden
-              type="file"
-              ref={file}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = "";
-                if (f) void task("تشفير ورفع…", (signal) => attach(f, signal));
-              }}
-            />
-          </div>
-          {draft.files.map((f) => (
-            <button
-              key={f.id}
-              onClick={() =>
-                void task("التحقق وفك التشفير…", (signal) => get(f, signal))
-              }
-            >
-              <ArrowDownToLine />
-              {f.name}
-            </button>
-          ))}
-          <div className="v-line">
-            <button
-              className="v-gold"
-              disabled={!draft.title.trim()}
-              onClick={() => void task("جارٍ التشفير…", save)}
-            >
-              تشفير وحفظ
-            </button>
-            <small role="status">
-              {busy ||
-                (changed ? "تعديلات غير محفوظة" : saved ? "تم الحفظ" : "")}
-            </small>
-          </div>
-          {error && <p role="alert">{error}</p>}
-        </div>
-      </fieldset>
+          </fieldset>
+        </>
+      )}
     </>
   );
 }

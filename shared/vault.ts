@@ -75,60 +75,70 @@ const cipher = z
   .regex(/^[A-Za-z0-9+/]+={0,2}$/)
   .max(62000)
   .min(40);
-export const documentSchema = z.discriminatedUnion("kind", [
-  z.strictObject({
-    kind: z.literal("volume"),
-    library,
-    year,
-    cover: picture.optional(),
-    pdfs: z.array(attachment).max(100),
-  }),
-  z.strictObject({
-    kind: z.literal("story"),
-    year: year.min(2024),
-    month: z.int().min(1).max(12),
-    story: z.string().max(storyLimit),
-    ...art,
-  }),
-  z.strictObject({
-    kind: z.literal("page"),
-    year,
-    id: uuid,
-    title: name,
-    ...art,
-  }),
-  z.strictObject({
-    kind: z.literal("tags"),
-    collection,
-    labels: z.record(uuid, z.string().trim().min(1).max(80)),
-  }),
-  z.strictObject({
-    kind: z.literal("idea"),
-    ...common,
-    stage: z.enum(["", ...stages]),
-    priority: z.enum(["", ...priorities]),
-    favorite: z.boolean(),
-    archived: z.boolean(),
-    pictures: z.array(picture).max(80),
-    files: z.array(attachment).max(80),
-  }),
-  z.strictObject({
-    kind: z.literal("wish"),
-    ...common,
-    done: z.boolean(),
-    picture: picture.optional(),
-  }),
-  z.strictObject({
-    kind: z.literal("keys"),
-    version: z.literal(2),
-    salt: z.string().regex(/^[A-Za-z0-9+/]{22}==$/),
-    passwordBox: cipher.length(124),
-    recoveryBox: cipher.length(124),
-    accessHash: z.string().regex(/^[0-9a-f]{64}$/),
-    recoveryHash: z.string().regex(/^[0-9a-f]{64}$/),
-  }),
-  z.strictObject({ kind: z.literal("secret"), id: uuid, box: cipher }),
-]);
+export const documentSchema = z
+  .discriminatedUnion("kind", [
+    z.strictObject({
+      kind: z.literal("volume"),
+      library,
+      year,
+      cover: picture.optional(),
+      pdfs: z.array(attachment).max(100),
+    }),
+    z.strictObject({
+      kind: z.literal("story"),
+      year: year.min(2024),
+      month: z.int().min(1).max(12),
+      story: z.string().max(storyLimit),
+      ...art,
+    }),
+    z.strictObject({
+      kind: z.literal("page"),
+      year,
+      id: uuid,
+      title: name,
+      ...art,
+    }),
+    z.strictObject({
+      kind: z.literal("tags"),
+      collection,
+      labels: z.record(uuid, z.string().trim().min(1).max(80)),
+    }),
+    z.strictObject({
+      kind: z.literal("idea"),
+      ...common,
+      stage: z.enum(["", ...stages]),
+      priority: z.enum(["", ...priorities]),
+      favorite: z.boolean(),
+      archived: z.boolean(),
+      pictures: z.array(picture).max(80),
+      files: z.array(attachment).max(80),
+    }),
+    z.strictObject({
+      kind: z.literal("wish"),
+      ...common,
+      done: z.boolean(),
+      picture: picture.optional(),
+    }),
+    z.strictObject({
+      kind: z.literal("keys"),
+      version: z.literal(2),
+      salt: z.string().regex(/^[A-Za-z0-9+/]{22}==$/),
+      passwordBox: cipher.length(124),
+      recoveryBox: cipher.length(124),
+      accessHash: z.string().regex(/^[0-9a-f]{64}$/),
+      recoveryHash: z.string().regex(/^[0-9a-f]{64}$/),
+    }),
+    z.strictObject({ kind: z.literal("secret"), id: uuid, box: cipher }),
+  ])
+  .or(
+    z.strictObject({
+      kind: z.literal("keys"),
+      version: z.literal(3),
+      recoveryBox: cipher.length(124),
+      accessHash: z.string().regex(/^[0-9a-f]{64}$/),
+      recoveryHash: z.string().regex(/^[0-9a-f]{64}$/),
+    }),
+  );
 export type Doc = z.infer<typeof documentSchema>;
 export type Of<K extends Doc["kind"]> = Extract<Doc, { kind: K }>;
 export const saveInput = z.strictObject({

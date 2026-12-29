@@ -641,3 +641,35 @@
 .vault .v-split[hidden] {
   display: none;
 }
+.v-manage {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.v-password,
+.v-date {
+  display: grid;
+  align-items: center;
+  gap: 8px;
+  grid-template-columns: 1fr auto;
+}
+.v-date {
+  grid-template-columns: 1fr auto 1fr;
+}
+.v-options {
+  display: grid;
+  width: 100%;
+  gap: 9px;
+}
+.v-options button {
+  justify-content: space-between;
+  padding: 13px 15px;
+}
+.v-options small {
+  color: var(--gold);
+}
+.vault .v-lock input[type="checkbox"] {
+  width: auto;
+  min-height: 0;
+  accent-color: var(--gold);
+}
