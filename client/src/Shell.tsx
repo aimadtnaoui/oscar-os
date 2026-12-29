@@ -23,18 +23,17 @@ import { SystemStatus } from "./SystemStatus";
 import type { Access } from "./access";
 import type { Workspace } from "../../shared/workspace";
 
+const Evolution = lazy(() => import("./evolution/Evolution"));
 const Vault = lazy(() => import("./vault/Vault"));
 const pages = [
   ["dashboard", "لوحة القيادة", "الرئيسية", LayoutDashboard],
   ["discipline", "الانضباط اليومي", "الانضباط", ListChecks],
-  ["goals", "أهدافي", "أهدافي", Target, "لا توجد أهداف مسجّلة"],
-  ["finance", "المالية", "المالية", Wallet, "لا توجد معاملات مالية"],
-  ["evolution", "تطوّري", "تطوّري", TrendingUp, "لا توجد إنجازات مسجّلة"],
+  ["goals", "أهدافي", "أهدافي", Target],
+  ["finance", "المالية", "المالية", Wallet],
+  ["evolution", "تطوّري", "تطوّري", TrendingUp],
   ["vault", "مساحتي الخاصة", "مساحتي", BookLock],
   ["settings", "الإعدادات", "الإعدادات", Settings2],
 ] as const;
-
-const navigation = pages.filter(([id]) => id !== "evolution");
 
 type Props = { access: Access; data: Workspace };
 const currentPage = () =>
@@ -183,7 +182,7 @@ function SignOut({ access }: { access: Access }) {
 export function Shell(props: Props) {
   const { access, data } = props;
   const [page, setPage] = useState(currentPage);
-  const [id, title, , Icon, empty] = page;
+  const [id, title] = page;
   useEffect(() => {
     const navigate = () => {
       setPage(currentPage());
@@ -205,7 +204,7 @@ export function Shell(props: Props) {
       <aside>
         <Brand />
         <nav aria-label="التنقل الرئيسي">
-          {navigation.map(([key, label, short, Symbol]) => (
+          {pages.map(([key, label, short, Symbol]) => (
             <a
               key={key}
               href={"#" + key}
@@ -258,21 +257,20 @@ export function Shell(props: Props) {
               refresh={access.refresh}
               finance={id === "finance"}
             />
+          ) : id === "evolution" ? (
+            <Suspense fallback="جارٍ تحميل المؤشرات…">
+              <Evolution
+                key={data.settings.activeYear}
+                year={data.settings.activeYear}
+                refresh={access.refresh}
+              />
+            </Suspense>
           ) : id === "vault" ? (
             <Suspense fallback="جارٍ التحميل…">
               <Vault />
             </Suspense>
-          ) : id === "settings" ? (
-            <Preferences {...props} />
           ) : (
-            <section className="empty">
-              <div className="seal">
-                <Icon size={42} strokeWidth={1.25} />
-              </div>
-              <h2>
-                {empty} لسنة {data.settings.activeYear}
-              </h2>
-            </section>
+            <Preferences {...props} />
           )}
         </div>
       </main>

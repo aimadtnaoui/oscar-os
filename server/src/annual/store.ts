@@ -35,10 +35,10 @@ type State = {
   removed: Set<string>;
   history: Prior[];
 };
-const selectEntries = `SELECT c.year_number,c.id,CAST(c.recorded_at AS CHAR) AS stamp,
+export const selectEntries = `SELECT c.year_number,c.id,CAST(c.recorded_at AS CHAR) AS stamp,
  e.entity_key,e.entry_type,e.goal_key,CAST(e.event_day AS CHAR) AS day,e.amount_centimes,e.details,e.removed
  FROM annual_changes c JOIN annual_entries e ON c.id=e.change_id`;
-function decode(rows: RowDataPacket[], history?: string): State {
+export function decode(rows: RowDataPacket[], history?: string): State {
   const current = new Map<string, Entry>();
   const removed = new Set<string>();
   const versions: Prior[] = [];
