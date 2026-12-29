@@ -9,6 +9,7 @@ import {
   mkdtemp,
   rm,
   readFile,
+  rename,
   symlink,
   unlink,
 } from "node:fs/promises";
@@ -786,6 +787,65 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
       const actionUrl = api + "/security/items";
       const send = (data: unknown) =>
         page.request.post(actionUrl, { headers, data });
+      // A failed save must be retryable. Age only the disposable fixture,
+      // including a pre-0015 sealed file that still has no server-side link.
+      const cleanup = () =>
+        page.request.post(api + "/security/cleanup", { headers });
+      const uploadSample = (fileId: string, body: Buffer) =>
+        page.request.put(api + "/files/sealed/" + fileId, {
+          headers: {
+            ...headers,
+            "X-Oscar-Item": id,
+            "Content-Type": "application/octet-stream",
+          },
+          data: body,
+        });
+      const failed = randomUUID(),
+        orphan = randomUUID();
+      expect(
+        (await uploadSample(failed, Buffer.from("invalid"))).status(),
+      ).toBe(422);
+      await expect(readFile(path(failed))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      expect((await uploadSample(orphan, sealed)).status()).toBe(201);
+      expect(
+        (
+          await page.request.post(api, {
+            headers,
+            data: {
+              doc: previous,
+              request: randomUUID(),
+              revision: 0,
+              links: { before: [], after: [orphan], discard: [] },
+            },
+          })
+        ).status(),
+      ).toBe(409);
+      expect((await cleanup()).ok()).toBe(true);
+      expect((await readFile(path(orphan))).equals(sealed)).toBe(true);
+      const age = (fileId: string) =>
+        isolated.db.withSession(async (_, c) => {
+          await c.execute(
+            "UPDATE vault_files SET created_at=UTC_TIMESTAMP(6)-INTERVAL 2 DAY WHERE file_id=?",
+            [fileId],
+          );
+        });
+      await age(orphan);
+      await age(oldFile);
+      expect(
+        (
+          await page.request.post(api + "/security/cleanup", {
+            headers: { Origin: origin, "X-Oscar": "1" },
+          })
+        ).status(),
+      ).toBe(412);
+      expect((await readFile(path(orphan))).equals(sealed)).toBe(true);
+      expect((await cleanup()).ok()).toBe(true);
+      await expect(readFile(path(orphan))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      expect((await readFile(path(oldFile))).equals(sealed)).toBe(true);
       await click("تعديل عنصر");
       await fill("عنوان العنصر", title);
       await fill("مجلد", "أ");
@@ -806,6 +866,8 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
       const extra = (await upload).url().split("/").pop()!;
       await btn("tmp.bin").waitFor();
       await save();
+      await age(extra);
+      expect((await cleanup()).ok()).toBe(true);
       await confirm("حذف المرفق tmp.bin");
       expect((await readFile(path(extra))).length).toBeGreaterThan(
         bytes.length,
@@ -897,8 +959,26 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
       await confirm("حذف " + title);
       await expect(btn(title)).toHaveCount(0);
       await bin();
+      // Simulate inaccessible storage. Never follow the link or allow a read
+      // once the purge commits. The next verified unlock retries the journal.
+      const held = join(root, "held");
+      await rename(path(oldFile), held);
+      await symlink(held, path(oldFile));
       await confirm("حذف نهائي");
       await expect(page.getByText("السلة فارغة")).toBeVisible();
+      await expect(page.locator(".v-outcome")).toContainText("حُجب الوصول");
+      expect(
+        (
+          await page.request.get(api + "/files/" + oldFile, { headers })
+        ).status(),
+      ).toBe(404);
+      expect((await readFile(held)).equals(sealed)).toBe(true);
+      await unlink(path(oldFile));
+      await rename(held, path(oldFile));
+      await page.reload();
+      const sweep = page.waitForResponse(api + "/security/cleanup");
+      await unlock();
+      expect((await (await sweep).json()).cleanupPending).toBe(false);
       await expect(readFile(path(oldFile))).rejects.toMatchObject({
         code: "ENOENT",
       });

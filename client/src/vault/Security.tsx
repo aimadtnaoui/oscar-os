@@ -211,6 +211,19 @@ function Session({ s, lock }: { s: Shelf; lock: () => void }) {
     set(result.items);
     mark(result.damaged);
     open(auth);
+    // Retry interrupted cleanup after a verified unlock, without blocking access.
+    void api("/security/cleanup", {
+      signal,
+      method: "POST",
+      headers: { "X-Oscar": "1", Authorization: auth.authorization },
+    })
+      .then((res) => res.json())
+      .then(({ freed }) => {
+        if (freed && !signal.aborted) void s.meter();
+      })
+      .catch(() => {
+        /* Pending work persists until the next unlock. */
+      });
   }
   function renew(auth: Access) {
     const controller = info!.controller;

@@ -56,37 +56,56 @@ export async function reconcile(
   }
 }
 
+// Never infer abandonment from an absent link: all pre-0015 files lack one.
+// A failed item save can be retried with the same upload during the grace period.
+export async function expireStaged(c: PoolConnection) {
+  await c.execute(`UPDATE vault_sealed_links l JOIN vault_files f ON f.file_id=l.file_id
+ SET l.phase='removing'
+ WHERE l.phase='staged' AND f.media IN ('sealed','uploading')
+ AND f.created_at < UTC_TIMESTAMP(6) - INTERVAL 24 HOUR`);
+}
+
 type Read = <T>(work: (c: PoolConnection) => Promise<T>) => Promise<T>;
 // Pending files are already inaccessible. Never unlink on an unconfirmed
 // transaction. Retry interrupted cleanup on subsequent SECURITY writes.
 export async function cleanRemoved(read: Read, root?: string) {
+  let freed = false;
   try {
-    const rows = await read(
-      async (c) =>
-        (
-          await c.execute<RowDataPacket[]>(
-            "SELECT f.* FROM vault_sealed_links l JOIN vault_files f ON l.file_id=f.file_id WHERE l.phase='removing' LIMIT 1025",
-          )
-        )[0],
-    );
-    const removed: string[] = [];
-    for (const row of rows.slice(0, 1024)) {
-      try {
-        await removeSealed(root, row);
-        removed.push(row.file_id);
-      } catch {
-        /* Keep the pending marker. */
-      }
-    }
-    if (removed.length)
-      await read((c) =>
-        c.execute(
-          `UPDATE vault_sealed_links SET phase='purged' WHERE phase='removing' AND file_id IN (${removed.map(() => "?").join(",")})`,
-          removed,
-        ),
+    let pending = false,
+      cursor = "";
+    // Keyset pagination prevents a bad path from blocking later batches.
+    for (;;) {
+      const rows = await read(
+        async (c) =>
+          (
+            await c.execute<RowDataPacket[]>(
+              "SELECT f.* FROM vault_sealed_links l JOIN vault_files f ON l.file_id=f.file_id WHERE l.phase='removing' AND l.file_id>? ORDER BY l.file_id LIMIT 128",
+              [cursor],
+            )
+          )[0],
       );
-    return removed.length !== rows.length;
+      const removed: string[] = [];
+      for (const row of rows) {
+        try {
+          await removeSealed(root, row);
+          removed.push(row.file_id);
+        } catch {
+          /* Keep the pending marker. */
+        }
+      }
+      if (removed.length)
+        await read((c) =>
+          c.execute(
+            `UPDATE vault_sealed_links SET phase='purged' WHERE phase='removing' AND file_id IN (${removed.map(() => "?").join(",")})`,
+            removed,
+          ),
+        );
+      if (removed.length !== rows.length) pending = true;
+      if (removed.length) freed = true;
+      if (rows.length < 128) return { cleanupPending: pending, freed };
+      cursor = rows.at(-1)!.file_id;
+    }
   } catch {
-    return true;
+    return { cleanupPending: true, freed };
   }
 }

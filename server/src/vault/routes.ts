@@ -22,7 +22,7 @@ import {
   type Picture,
 } from "../../../shared/vault.js";
 import type { OwnerAccess } from "../owner/routes.js";
-import { cleanRemoved, reconcile } from "./attachments.js";
+import { cleanRemoved, expireStaged, reconcile } from "./attachments.js";
 import { deliver, receive, requireVault, usage, VaultError } from "./files.js";
 
 async function query(c: PoolConnection, sql: string, args: string[] = []) {
@@ -243,7 +243,7 @@ export function vaultRoutes(
     const [file] = await read((c) =>
       query(
         c,
-        "SELECT f.* FROM vault_files f LEFT JOIN vault_sealed_links l ON f.file_id=l.file_id WHERE f.file_id=? AND (l.phase IS NULL OR l.phase IN ('staged','linked'))",
+        "SELECT f.* FROM vault_files f LEFT JOIN vault_sealed_links l ON f.file_id=l.file_id WHERE f.file_id=? AND f.media<>'uploading' AND (l.phase IS NULL OR l.phase IN ('staged','linked'))",
         [id],
       ),
     );
@@ -262,24 +262,77 @@ export function vaultRoutes(
         : null;
     requireVault(!uploading, 429);
     uploading = true;
+    let reserved: string | undefined;
     try {
-      const data = await receive(req, root, await read(used));
+      const data = await receive(
+        req,
+        root,
+        await read(used),
+        async (id, bytes) => {
+          requireVault(owner);
+          await commit(token(req)!, async (c) => {
+            authorize(req, await currentKeys(c, true));
+            const [item] = await query(
+              c,
+              "SELECT section_name FROM vault_records WHERE record_key=? FOR UPDATE",
+              ["secret-" + owner],
+            );
+            requireVault(!item || item.section_name === "security", 409);
+            requireVault((await used(c)) + bytes <= capacity, 507);
+            await c.execute(
+              "INSERT INTO vault_files(file_id,relative_path,media,byte_count,digest) VALUES(?,?,'uploading',?,'')",
+              [id, "vault-v1/" + id, bytes],
+            );
+            await c.execute(
+              "INSERT INTO vault_sealed_links(file_id,item_id,phase) VALUES(?,?,'staged')",
+              [id, owner],
+            );
+          });
+          reserved = id;
+        },
+      );
       await commit(token(req)!, async (c) => {
-        if (data.media === "sealed") authorize(req, await currentKeys(c, true));
+        if (data.media === "sealed") {
+          authorize(req, await currentKeys(c, true));
+          const [row] = await query(
+            c,
+            "SELECT phase FROM vault_sealed_links WHERE file_id=? FOR UPDATE",
+            [data.id],
+          );
+          requireVault(row?.phase === "staged", 409);
+          await c.execute(
+            "UPDATE vault_files SET media='sealed',digest=? WHERE file_id=? AND media='uploading'",
+            [data.digest, data.id],
+          );
+          return;
+        }
         requireVault((await used(c)) + data.bytes <= capacity, 507);
         await c.execute(
           "INSERT INTO vault_files(file_id,relative_path,media,byte_count,digest) VALUES(?,?,?,?,?)",
           [data.id, data.path, data.media, data.bytes, data.digest],
         );
-        if (owner)
-          await c.execute(
-            "INSERT INTO vault_sealed_links(file_id,item_id,phase) VALUES(?,?,'staged')",
-            [data.id, owner],
-          );
       });
       res
         .status(201)
         .json({ id: data.id, bytes: data.bytes, digest: data.digest });
+    } catch (error) {
+      if (reserved) {
+        // A lost acknowledgement might hide a successful commit. Only retire
+        // this upload if the database still proves it never became readable.
+        try {
+          await read((c) =>
+            c.execute(
+              `UPDATE vault_sealed_links l JOIN vault_files f ON f.file_id=l.file_id
+          SET l.phase='removing' WHERE l.file_id=? AND l.phase='staged' AND f.media='uploading'`,
+              [reserved!],
+            ),
+          );
+          await cleanRemoved(read, root);
+        } catch {
+          /* The next authenticated sweep handles a database outage. */
+        }
+      }
+      throw error;
     } finally {
       uploading = false;
     }
@@ -300,6 +353,13 @@ export function vaultRoutes(
       return data;
     });
     res.json(decodePage(rows, group));
+  });
+  api.post("/security/cleanup", async (req, res) => {
+    await commit(token(req)!, async (c) => {
+      authorize(req, await currentKeys(c, true));
+      await expireStaged(c);
+    });
+    res.json(await cleanRemoved(read, root));
   });
   api.post("/security/items", async (req, res) => {
     requireVault(req.is("application/json"), 415);
@@ -354,7 +414,8 @@ export function vaultRoutes(
     });
     res.json({
       revision: revision + 1,
-      cleanupPending: action === "purge" && (await cleanRemoved(read, root)),
+      cleanupPending:
+        action === "purge" && (await cleanRemoved(read, root)).cleanupPending,
     });
   });
   api.post("/", async (req, res) => {
@@ -405,7 +466,10 @@ export function vaultRoutes(
     });
     res.json(
       doc.kind === "secret"
-        ? { ...saved, cleanupPending: await cleanRemoved(read, root) }
+        ? {
+            ...saved,
+            cleanupPending: (await cleanRemoved(read, root)).cleanupPending,
+          }
         : saved,
     );
   });
