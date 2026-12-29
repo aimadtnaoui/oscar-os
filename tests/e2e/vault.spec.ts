@@ -786,6 +786,24 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
         request: randomUUID(),
       });
       const actionUrl = api + "/security/items";
+      let moves = 0;
+      page.on("request", (r) => {
+        if (r.method() === "POST" && r.url() === actionUrl) moves++;
+      });
+      const dialog = page.getByRole("dialog", { name: toTrash });
+      const openTrash = async () => {
+        const before = moves;
+        await click(toTrash);
+        await expect(dialog).toBeVisible();
+        expect(moves).toBe(before);
+      };
+      const trash = async () => {
+        const before = moves;
+        await openTrash();
+        await click("تأكيد النقل");
+        await expect(dialog).toHaveCount(0);
+        await expect.poll(() => moves).toBe(before + 1);
+      };
       const send = (data: unknown) =>
         page.request.post(actionUrl, { headers, data });
       // A failed save must be retryable. Age only the disposable fixture,
@@ -852,13 +870,19 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
       await expect(titles.locator("svg")).toHaveCount(0);
       await click("عنصر");
       await expect(page.getByPlaceholder("عنوان العنصر")).toBeFocused();
+      // A suppressed browser confirmation must not make the button silently inert.
+      await openTrash();
+      await expect(dialog).toContainText("عنصر");
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      expect(moves).toBe(0);
       // Cause a real SQL failure after the legacy link was inserted, on tmpfs only.
       await isolated.db.withSession(async (_, c) => {
         await c.query(`CREATE TRIGGER refuse_move BEFORE UPDATE ON vault_records
           FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='private fixture error'`);
       });
       const refused = page.waitForResponse(actionUrl);
-      await confirm(toTrash);
+      await trash();
       const failure = await refused;
       expect(failure.status()).toBe(503);
       expect(failure.headers()["x-oscar-item-stage"]).toBe("write");
@@ -875,7 +899,7 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
         await c.query("DROP TRIGGER refuse_move");
       });
       // Trash a pre-0015 item before any edit has linked its encrypted file.
-      await confirm(toTrash);
+      await trash();
       await expect(titles).toHaveCount(0);
       await bin();
       await click("استعادة");
@@ -925,10 +949,14 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
         (await (await page.request.get(api + "/security", { headers })).json())
           .rows;
       const [saved] = await list();
-      await confirm(toTrash, false);
+      const beforeCancel = moves;
+      await openTrash();
+      await click("إلغاء");
+      await expect(dialog).toHaveCount(0);
+      expect(moves).toBe(beforeCancel);
       await expect(btn(title)).toBeVisible();
       const moving = page.waitForRequest(actionUrl);
-      await confirm(toTrash);
+      await trash();
       await expect(btn(title)).toHaveCount(0);
       expect((await send((await moving).postDataJSON())).ok()).toBe(true);
       const [deleted] = await list();
@@ -999,7 +1027,7 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
         ).status(),
       ).toBe(409);
       // A newly saved item without attachments must move and restore on mobile.
-      await confirm(toTrash);
+      await trash();
       await expect(titles).toHaveText([title]);
       await bin();
       await expect(page.locator(".v-trash")).toContainText("يبقى");
@@ -1011,7 +1039,9 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
       await expect(page.getByPlaceholder("عنوان العنصر")).toHaveValue(title);
       // Unsaved removals must not change the attachments on the stored item.
       await confirm("حذف المرفق " + name);
-      await confirm(toTrash);
+      await openTrash();
+      await expect(dialog).toContainText("ستُفقد التعديلات غير المحفوظة");
+      await click("تأكيد النقل");
       await expect(btn(title)).toHaveCount(0);
       await bin();
       // Simulate inaccessible storage. Never follow the link or allow a read
