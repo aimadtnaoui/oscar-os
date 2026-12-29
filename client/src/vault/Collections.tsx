@@ -1,3 +1,4 @@
+import { useTarget } from "../search/navigation";
 import { useState } from "react";
 import {
   Archive,
@@ -264,10 +265,17 @@ export function Collections({
   collection: "ideas" | "future";
 }) {
   const ideas = collection === "ideas";
-  const [id, set] = useState(""),
+  const target = useTarget();
+  const initial =
+    target?.section === collection
+      ? s.list(ideas ? "idea" : "wish").find((d) => recordKey(d) === target.id)
+      : undefined;
+  const [id, set] = useState(initial?.id ?? ""),
     [q, search] = useState(""),
     [tag, filter] = useState(""),
-    [status, show] = useState(""),
+    [status, show] = useState(
+      initial?.kind === "idea" && initial.archived ? "المؤرشفة" : "",
+    ),
     [stage, byStage] = useState(""),
     [priority, byPriority] = useState("");
   const tags = s.latest<Of<"tags">>({ kind: "tags", collection, labels: {} });

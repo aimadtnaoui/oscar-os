@@ -1,3 +1,4 @@
+import { useTarget } from "../search/navigation";
 import {
   lazy,
   Suspense,
@@ -31,7 +32,12 @@ const bytes = (n: number) =>
 export default function Vault() {
   const [s] = useState(() => new Shelf());
   useSyncExternalStore(s.subscribe, s.snapshot);
-  const [group, choose] = useState<Section>("moments");
+  const area = useTarget()?.section;
+  const [group, choose] = useState<Section>(
+    area === "ideas" || area === "future" || area === "vision"
+      ? area
+      : "moments",
+  );
   useEffect(() => {
     void s.load(group);
   }, [s, group]);
@@ -50,7 +56,7 @@ export default function Vault() {
     const leave = (e: MouseEvent) => {
       if (
         !(e.target instanceof Element) ||
-        !e.target.closest("nav a,.exit button,.notice-link")
+        !e.target.closest("nav a,.exit button,.notice-link,.find-result")
       )
         return;
       if (s.dirty || s.activity) {

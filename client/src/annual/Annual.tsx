@@ -1,3 +1,4 @@
+import { useTarget } from "../search/navigation";
 import { useEffect, useMemo, useState } from "react";
 import {
   ChevronUp,
@@ -383,9 +384,12 @@ export function Annual({
   dashboard?: Settings;
 }) {
   const api = useBook(year, refresh);
-  const [goalId, setGoalId] = useState<string>();
+  const target = useTarget();
+  const selected = target?.year === year ? target.id : undefined;
+  const [goalId, setGoalId] = useState<string | undefined>(selected);
   const [draft, setDraft] = useState<Draft>();
-  const [view, setView] = useState<Entry>();
+  const [viewId, setView] = useState<string | undefined>(selected);
+  const view = api.book?.entries.find((e) => e.id === viewId && !isGoal(e));
   const [history, setHistory] = useState<Entry>();
   const { book } = api;
   function close() {
@@ -451,7 +455,7 @@ export function Annual({
     show,
     inspect: (e) => {
       api.clear();
-      setView(e);
+      setView(e.id);
     },
   };
   const modal = !!(draft || goal || view || history);

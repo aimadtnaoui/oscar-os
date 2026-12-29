@@ -1,3 +1,4 @@
+import { useTarget } from "../search/navigation";
 import { useEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Bold, Heading, Italic, Printer, Plus, ImagePlus } from "lucide-react";
@@ -205,7 +206,12 @@ function ordered(s: Shelf) {
     );
 }
 function Boards({ s, year }: { s: Shelf; year: number }) {
-  const [id, choose] = useState("");
+  const hit = useTarget();
+  const [id, choose] = useState(() =>
+    hit?.section === "vision" && hit.year === year
+      ? hit.id.replace(/^page-/, "")
+      : "",
+  );
   const pages = ordered(s).filter((p) => p.year === year);
   const page = pages.find((p) => p.id === id) ?? pages[0];
   return (
@@ -268,8 +274,13 @@ export function Library({
   const current = +today.slice(0, 4),
     now = +today.slice(5, 7);
   const moments = library === "moments";
-  const [year, setYear] = useState(current),
-    [month, setMonth] = useState(now),
+  const hit = useTarget();
+  const initial = hit?.section === library ? hit : undefined;
+  const [year, setYear] = useState(initial?.year ?? current),
+    [month, setMonth] = useState(
+      () =>
+        s.list("story").find((d) => recordKey(d) === initial?.id)?.month ?? now,
+    ),
     [query, search] = useState("");
   const books = useRef<HTMLDivElement>(null),
     index = useRef<HTMLDivElement>(null);

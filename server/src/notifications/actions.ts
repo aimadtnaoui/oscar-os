@@ -42,6 +42,7 @@ async function settings(
   now: string,
   current: string,
   keys?: Keys,
+  selected?: string,
 ): Promise<Configuration> {
   const prefs = await config(c);
   const devices = await rows(
@@ -50,8 +51,8 @@ async function settings(
   );
   const items = await rows(
     c,
-    "SELECT reminder_id,revision,title,note,local_at FROM personal_reminders WHERE active=1 AND local_at>=? ORDER BY local_at",
-    [shift(now.slice(0, 10), -1)],
+    "SELECT reminder_id,revision,title,note,local_at FROM personal_reminders WHERE active=1 AND (local_at>=? OR reminder_id=?) ORDER BY local_at",
+    [shift(now.slice(0, 10), -1), selected ?? ""],
   );
   return {
     ...prefs,
@@ -66,6 +67,7 @@ async function settings(
     reminders: items
       .filter(
         (r) =>
+          r.reminder_id === selected ||
           r.local_at >= now.slice(0, 10) ||
           release(r.local_at, prefs.preferences.quiet) >= now,
       )
@@ -144,7 +146,7 @@ export async function act(
           ]);
           break;
         case "settings":
-          return settings(c, local, current, keys);
+          return settings(c, local, current, keys, cmd.selected);
         case "save": {
           const old = await config(c);
           if (cmd.revision !== old.revision) return 409;

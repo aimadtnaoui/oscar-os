@@ -83,7 +83,10 @@ export const command = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("read"), id }),
   z.strictObject({ action: z.literal("readAll"), through: id }),
   z.strictObject({ action: z.literal("remove"), id }),
-  z.strictObject({ action: z.literal("settings") }),
+  z.strictObject({
+    action: z.literal("settings"),
+    selected: z.uuidv4().optional(),
+  }),
   z.strictObject({ action: z.literal("save"), revision, preferences }),
   z.strictObject({ action: z.literal("remind"), reminder }),
   z.strictObject({

@@ -1,4 +1,12 @@
-import { useEffect, useState, useRef, type ReactNode } from "react";
+import { SearchDialog, Result } from "../search/Search";
+import { localSearch } from "../search/local";
+import {
+  useLayoutEffect,
+  useEffect,
+  useState,
+  useRef,
+  type ReactNode,
+} from "react";
 import { z } from "zod";
 import {
   Trash2,
@@ -297,6 +305,16 @@ function Unlocked({
     manage(current);
   }
   const panel = useRef<HTMLFieldSetElement>(null);
+  const [searching, find] = useState(false);
+  useLayoutEffect(() => {
+    const launch = (e: Event) => {
+      e.preventDefault();
+      if (!lifetime.signal.aborted && panel.current && !panel.current.hidden)
+        find(true);
+    };
+    document.addEventListener("oscar-search", launch);
+    return () => document.removeEventListener("oscar-search", launch);
+  }, [lifetime]);
   useEffect(() => {
     const controller = lifetime;
     const signal = controller.signal;
@@ -321,6 +339,7 @@ function Unlocked({
       }
     }
     const resume = () => {
+      find(false);
       if (panel.current) panel.current.hidden = true;
       if (!document.hidden) void check();
     };
@@ -632,6 +651,37 @@ function Unlocked({
   );
   return (
     <>
+      {searching && (
+        <SearchDialog
+          close={() => find(false)}
+          local={{
+            allowExit: !busy && !changed && !settings,
+            render: (query) => {
+              const hits = localSearch(entries, query);
+              if (!hits.length) return "لا توجد نتائج.";
+              return hits.map((hit) => (
+                <Result
+                  key={hit.id}
+                  label="الخزنة الخاصة"
+                  title={hit.title}
+                  excerpt={hit.excerpt}
+                  onClick={() => {
+                    const item = active.find((e) => e.id === hit.id);
+                    if (!item || busy || lifetime.signal.aborted) return;
+                    find(false);
+                    manage(undefined);
+                    showBin(false);
+                    filter("");
+                    choose("");
+                    toggle(-1);
+                    select(item);
+                  }}
+                />
+              ));
+            },
+          }}
+        />
+      )}
       <div className="v-tools">
         <button className="v-gold" onClick={lock}>
           <LockKeyhole />

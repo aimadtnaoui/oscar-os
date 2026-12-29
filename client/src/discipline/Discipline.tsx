@@ -1,3 +1,4 @@
+import { useTarget } from "../search/navigation";
 import { useState } from "react";
 import {
   ArrowLeft,
@@ -125,7 +126,12 @@ function Book({ log, data }: { log: Log; data: Journal }) {
   const [selected, setSelected] = useState<string>();
   const day = selected ?? anchor(year, today);
   const current = day === today;
-  const [panel, setPanel] = useState<Panel>();
+  const hit = useTarget();
+  const [panel, setPanel] = useState<Panel | undefined>(() =>
+    hit?.section === "habits" && (!hit.year || hit.year === year)
+      ? { type: "calendar", id: Number(hit.id) }
+      : undefined,
+  );
   const target = habits.find((h) => h.id === panel?.id);
   const values = periods(habits, day, today);
   const visible = habits.filter((h) => status(h, day, today) !== "outside");

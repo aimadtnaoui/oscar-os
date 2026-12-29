@@ -1,3 +1,6 @@
+import { SearchButton } from "./search/Search";
+import { SearchNavigation, destination } from "./search/navigation";
+import type { Target as SearchTarget } from "../../shared/search";
 import { Annual } from "./annual/Annual";
 import { Discipline } from "./discipline/Discipline";
 
@@ -188,8 +191,33 @@ export function Shell(props: Props) {
   const { access, data } = props;
   const [page, setPage] = useState(currentPage);
   const [id, title] = page;
+  const [visit, arrive] = useState<{ target?: SearchTarget; serial: number }>({
+    serial: 0,
+  });
+  async function jump(target: SearchTarget) {
+    const route = destination(target.section);
+    if (!route || access.busy) return;
+    // Annual endpoints enforce the active year. Switch through the same
+    // revision-checked action as the year picker, only on explicit navigation.
+    if (
+      (route === "goals" || route === "finance" || route === "discipline") &&
+      target.year &&
+      target.year !== data.settings.activeYear
+    ) {
+      if (
+        !data.years.includes(target.year) ||
+        !(await access.save({ ...data.settings, activeYear: target.year }))
+      )
+        return;
+    }
+    if (location.hash !== "#" + route) history.pushState(null, "", "#" + route);
+    setPage(currentPage());
+    arrive((v) => ({ target, serial: v.serial + 1 }));
+    window.scrollTo(0, 0);
+  }
   useEffect(() => {
     const navigate = () => {
+      arrive((v) => ({ serial: v.serial }));
       setPage(currentPage());
       window.scrollTo(0, 0);
       document.getElementById("page-title")?.focus();
@@ -226,62 +254,65 @@ export function Shell(props: Props) {
           <SignOut access={access} />
         </div>
       </aside>
-      <main className="content">
-        <header>
-          <h1 id="page-title" tabIndex={-1}>
-            {title}
-          </h1>
-          <div className="notice-controls">
-            <Center />
-            {id !== "vault" && <YearPicker {...props} />}
+      <SearchNavigation.Provider value={{ target: visit.target, jump }}>
+        <main className="content">
+          <header>
+            <h1 id="page-title" tabIndex={-1}>
+              {title}
+            </h1>
+            <div className="notice-controls">
+              <SearchButton />
+              <Center />
+              {id !== "vault" && <YearPicker {...props} />}
+            </div>
+          </header>
+          <div className="feedback" role="status">
+            {access.busy ? "جارٍ الحفظ…" : access.saved ? "تم الحفظ" : ""}
           </div>
-        </header>
-        <div className="feedback" role="status">
-          {access.busy ? "جارٍ الحفظ…" : access.saved ? "تم الحفظ" : ""}
-        </div>
-        {access.error && (
-          <p className="warning" role="alert">
-            {access.error}
-          </p>
-        )}
-        <div key={id} className="view">
-          {id === "dashboard" ? (
-            <Annual
-              key={data.settings.activeYear}
-              year={data.settings.activeYear}
-              refresh={access.refresh}
-              dashboard={data.settings}
-            />
-          ) : id === "discipline" ? (
-            <Discipline
-              key={data.settings.activeYear}
-              year={data.settings.activeYear}
-              refresh={access.refresh}
-            />
-          ) : id === "goals" || id === "finance" ? (
-            <Annual
-              key={data.settings.activeYear}
-              year={data.settings.activeYear}
-              refresh={access.refresh}
-              finance={id === "finance"}
-            />
-          ) : id === "evolution" ? (
-            <Suspense fallback="جارٍ تحميل المؤشرات…">
-              <Evolution
+          {access.error && (
+            <p className="warning" role="alert">
+              {access.error}
+            </p>
+          )}
+          <div key={id + visit.serial} className="view">
+            {id === "dashboard" ? (
+              <Annual
+                key={data.settings.activeYear}
+                year={data.settings.activeYear}
+                refresh={access.refresh}
+                dashboard={data.settings}
+              />
+            ) : id === "discipline" ? (
+              <Discipline
                 key={data.settings.activeYear}
                 year={data.settings.activeYear}
                 refresh={access.refresh}
               />
-            </Suspense>
-          ) : id === "vault" ? (
-            <Suspense fallback="جارٍ التحميل…">
-              <Vault />
-            </Suspense>
-          ) : (
-            <Preferences {...props} />
-          )}
-        </div>
-      </main>
+            ) : id === "goals" || id === "finance" ? (
+              <Annual
+                key={data.settings.activeYear}
+                year={data.settings.activeYear}
+                refresh={access.refresh}
+                finance={id === "finance"}
+              />
+            ) : id === "evolution" ? (
+              <Suspense fallback="جارٍ تحميل المؤشرات…">
+                <Evolution
+                  key={data.settings.activeYear}
+                  year={data.settings.activeYear}
+                  refresh={access.refresh}
+                />
+              </Suspense>
+            ) : id === "vault" ? (
+              <Suspense fallback="جارٍ التحميل…">
+                <Vault />
+              </Suspense>
+            ) : (
+              <Preferences {...props} />
+            )}
+          </div>
+        </main>
+      </SearchNavigation.Provider>
     </div>
   );
 }
