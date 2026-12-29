@@ -81,7 +81,11 @@ export function decode(rows: RowDataPacket[], history?: string): State {
 }
 // The owner row lock serializes corrections across years. A previous-year
 // correction must invalidate even a form opened in an otherwise empty year.
-async function journal(c: PoolConnection, year: number, writing: boolean) {
+export async function journal(
+  c: PoolConnection,
+  year: number,
+  writing: boolean,
+) {
   // No earlier goals, pins, habits, group readings or allocations are copied.
   const kinds = [...cashKinds, "legacy", "staff", "wage"];
   const [rows] = await c.execute<RowDataPacket[]>(

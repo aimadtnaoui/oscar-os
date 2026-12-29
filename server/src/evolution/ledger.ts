@@ -22,7 +22,12 @@ export function financial(
     );
     const goal = targets.length === 1 ? targets[0] : undefined;
     const { ledger } = balance(book.entries);
-    return { year: book.year, target: goal ? amount(goal) : 0n, ledger };
+    return {
+      undated: ledger.some((m) => m.entry.kind === "loan" && !m.entry.day),
+      year: book.year,
+      target: goal ? amount(goal) : 0n,
+      ledger,
+    };
   });
   const flows = new Map<string, { day: string; sum: bigint }[]>();
   function add(id: string, e: Entry) {
@@ -66,10 +71,12 @@ export function financial(
   >();
   const byYear = new Map(ledger.map((b) => [b.year, b]));
   function stock({ end }: Span) {
+    const book = byYear.get(Number(end.slice(0, 4)));
+    if (book?.undated && end !== w.today && !end.endsWith("-12-31"))
+      return { cash: null, debt: null, percent: null };
     let value = stocks.get(end);
     if (!value) {
-      const book = byYear.get(Number(end.slice(0, 4)));
-      const row = book?.ledger.findLast((m) => m.entry.day! <= end);
+      const row = book?.ledger.findLast((m) => (m.entry.day ?? "") <= end);
       const cash = row?.cash ?? 0n;
       value = {
         cash,

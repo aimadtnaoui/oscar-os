@@ -403,7 +403,7 @@ export function EntryForm({
               <option key={e.id} value={e.id}>
                 {display(e)}{" "}
                 {k === "pay"
-                  ? e.day + " · " + mad(loans?.get(e.id) ?? 0n)
+                  ? (e.day ?? "بلا تاريخ") + " · " + mad(loans?.get(e.id) ?? 0n)
                   : k === "settle"
                     ? mad(e.amount!)
                     : ""}
@@ -451,6 +451,7 @@ export function EntryForm({
             "month",
             mode === "event",
           )}
+          {field("deadline", "الموعد النهائي (اختياري)", "date")}
           {mode === "purchase" && (
             <>
               {field("model", "الموديل (اختياري)")}
@@ -537,6 +538,18 @@ export function EntryForm({
           "decimal",
           k !== "aid",
         )}
+      {(k === "loan" || k === "legacy") && (
+        <>
+          {field(
+            "day",
+            k === "legacy"
+              ? "تاريخ الاقتراض قبل بداية السنة (اختياري)"
+              : "تاريخ الاقتراض (اختياري)",
+            "date",
+          )}
+          {field("deadline", "تاريخ الاستحقاق (اختياري)", "date")}
+        </>
+      )}
       {dated.includes(k) &&
         field(
           "day",
@@ -558,9 +571,9 @@ export function EntryForm({
           "time",
           "الساعة بتوقيت المغرب",
           "time",
-          !original,
+          !original && k !== "loan",
           undefined,
-          original ? undefined : time,
+          original || k === "loan" ? undefined : time,
         )}
       {(k === "staff" || k === "wage") &&
         field("due", "يوم الاستحقاق من 1 إلى 31", "number", true)}

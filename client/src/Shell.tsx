@@ -17,6 +17,8 @@ import {
   TrendingUp,
   X,
 } from "lucide-react";
+import { Center } from "./notifications/Center";
+import { NotificationSettings } from "./notifications/Settings";
 import { InstallApp } from "./InstallApp";
 import { Brand } from "./Brand";
 
@@ -159,6 +161,7 @@ function Preferences({ data: { settings: p }, access }: Props) {
         </select>
       </label>
       <InstallApp />
+      <NotificationSettings />
       <h2>الجلسة</h2>
       <div className="session-row">
         <SystemStatus />
@@ -228,7 +231,10 @@ export function Shell(props: Props) {
           <h1 id="page-title" tabIndex={-1}>
             {title}
           </h1>
-          {id !== "vault" && <YearPicker {...props} />}
+          <div className="notice-controls">
+            <Center />
+            {id !== "vault" && <YearPicker {...props} />}
+          </div>
         </header>
         <div className="feedback" role="status">
           {access.busy ? "جارٍ الحفظ…" : access.saved ? "تم الحفظ" : ""}

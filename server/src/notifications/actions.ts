@@ -1,0 +1,255 @@
+import type { OwnerAccess } from "../owner/routes.js";
+import {
+  type Command,
+  type Configuration,
+  type Inbox,
+  type Reminder,
+} from "../../../shared/notifications.js";
+import { config, rows, write, deactivate, type Connection } from "./db.js";
+import { shift } from "../../../shared/discipline.js";
+import { release, stamp } from "./clock.js";
+import {
+  hash,
+  seal,
+  send,
+  validSubscription,
+  vapid,
+  type Keys,
+} from "./push.js";
+import { timingSafeEqual } from "node:crypto";
+
+export function authorized(
+  value: string | undefined,
+  secret = process.env.NOTIFICATIONS_CRON_SECRET,
+) {
+  return (
+    !!secret &&
+    /^[A-Za-z0-9_-]{43,128}$/.test(secret) &&
+    !!value &&
+    timingSafeEqual(Buffer.from(hash(value)), Buffer.from(hash(secret)))
+  );
+}
+
+async function count(c: Connection) {
+  const [r] = await rows(
+    c,
+    "SELECT COUNT(*) AS total FROM notification_inbox WHERE removed=0 AND seen=0",
+  );
+  return Number(r!.total);
+}
+async function settings(
+  c: Connection,
+  now: string,
+  current: string,
+  keys?: Keys,
+): Promise<Configuration> {
+  const prefs = await config(c);
+  const devices = await rows(
+    c,
+    "SELECT device_id,label,registered_ms FROM push_devices WHERE sealed IS NOT NULL ORDER BY registered_ms DESC",
+  );
+  const items = await rows(
+    c,
+    "SELECT reminder_id,revision,title,note,local_at FROM personal_reminders WHERE active=1 AND local_at>=? ORDER BY local_at",
+    [shift(now.slice(0, 10), -1)],
+  );
+  return {
+    ...prefs,
+    now,
+    publicKey: keys?.publicKey ?? null,
+    devices: devices.map((r) => ({
+      id: r.device_id,
+      label: r.label,
+      registered: Number(r.registered_ms),
+      current: r.device_id === current,
+    })),
+    reminders: items
+      .filter(
+        (r) =>
+          r.local_at >= now.slice(0, 10) ||
+          release(r.local_at, prefs.preferences.quiet) >= now,
+      )
+      .map((r): Reminder => ({
+        key: r.reminder_id,
+        revision: r.revision,
+        at: r.local_at,
+        title: r.title,
+        note: r.note,
+      })),
+  };
+}
+
+export async function act(
+  access: OwnerAccess,
+  session: string,
+  current: string,
+  cmd: Command,
+) {
+  const now = access.clock?.() ?? new Date(),
+    local = stamp(now),
+    ms = now.getTime();
+  const keys = vapid();
+  const action = cmd.action;
+  const reading =
+    action === "list" || action === "settings" || action === "count";
+  const result = await access.database.withSession((db, c) =>
+    db.transaction(async () => {
+      const [valid] = await rows(
+        c,
+        "SELECT 1 FROM owner_sessions WHERE token_hash=? AND expires_ms>?" +
+          (reading ? "" : " FOR UPDATE"),
+        [session, Date.now()],
+      );
+      if (!valid) return 401;
+      if (!reading)
+        await rows(c, "SELECT id FROM owner_settings WHERE id=1 FOR UPDATE");
+      switch (cmd.action) {
+        case "count":
+          return { unread: await count(c) };
+        case "list": {
+          const notices = await rows(
+            c,
+            "SELECT id,category,detail,created_ms,seen FROM notification_inbox WHERE removed=0 AND id<? ORDER BY id DESC LIMIT 31",
+            [cmd.before ?? 4294967296],
+          );
+          return {
+            unread: await count(c),
+            more: notices.length > 30,
+            items: notices.slice(0, 30).map((n) => ({
+              id: n.id,
+              category: n.category,
+              detail: n.detail,
+              created: Number(n.created_ms),
+              seen: !!n.seen,
+            })),
+          } satisfies Inbox;
+        }
+        case "readAll":
+          await write(
+            c,
+            "UPDATE notification_inbox SET seen=1 WHERE id<=? AND seen=0 AND removed=0",
+            [cmd.through],
+          );
+          break;
+        case "read":
+          await write(
+            c,
+            "UPDATE notification_inbox SET seen=1 WHERE id=? AND removed=0",
+            [cmd.id],
+          );
+          break;
+        case "remove":
+          await write(c, "UPDATE notification_inbox SET removed=1 WHERE id=?", [
+            cmd.id,
+          ]);
+          break;
+        case "settings":
+          return settings(c, local, current, keys);
+        case "save": {
+          const old = await config(c);
+          if (cmd.revision !== old.revision) return 409;
+          await write(
+            c,
+            old.revision
+              ? "UPDATE notification_settings SET preferences=?,revision=revision+1 WHERE id=1"
+              : "INSERT INTO notification_settings (id,preferences) VALUES(1,?)",
+            [JSON.stringify(cmd.preferences)],
+          );
+          break;
+        }
+        case "remind": {
+          const r = cmd.reminder;
+          if (r.at <= local) return 422;
+          const [old] = await rows(
+            c,
+            "SELECT revision FROM personal_reminders WHERE reminder_id=?",
+            [r.key],
+          );
+          if (!r.revision) {
+            if (old) return 409;
+            await write(
+              c,
+              "INSERT INTO personal_reminders(reminder_id,title,note,local_at,active) VALUES(?,?,?,?,1)",
+              [r.key, r.title, r.note, r.at],
+            );
+          } else if (
+            !(
+              await write(
+                c,
+                "UPDATE personal_reminders SET title=?,note=?,local_at=?,revision=revision+1 WHERE reminder_id=? AND active=1 AND revision=?",
+                [r.title, r.note, r.at, r.key, r.revision],
+              )
+            ).affectedRows
+          )
+            return 409;
+          break;
+        }
+        case "cancel":
+          if (
+            !(
+              await write(
+                c,
+                "UPDATE personal_reminders SET active=0,revision=revision+1 WHERE reminder_id=? AND revision=? AND active=1",
+                [cmd.key, cmd.revision],
+              )
+            ).affectedRows
+          )
+            return 409;
+          break;
+        case "subscribe": {
+          if (!keys) return 503;
+          if (!validSubscription(cmd.subscription)) return 400;
+          const id = hash(cmd.subscription.endpoint);
+          if (current && current !== id) await deactivate(c, current);
+          const data = seal(cmd.subscription, keys);
+          const [device] = await rows(
+            c,
+            "SELECT 1 FROM push_devices WHERE device_id=?",
+            [id],
+          );
+          await write(
+            c,
+            device
+              ? "UPDATE push_devices SET session_id=?,label=?,sealed=?,registered_ms=? WHERE device_id=?"
+              : "INSERT INTO push_devices(session_id,label,sealed,registered_ms,device_id,tested_ms) VALUES(?,?,?,?,?,0)",
+            [session, cmd.label, data, ms, id],
+          );
+          return { registered: id };
+        }
+        case "revoke":
+          await deactivate(c, cmd.device);
+          break;
+        case "test": {
+          if (cmd.device !== current) return 403;
+          if (!keys || !(await config(c)).preferences.enabled) return 409;
+          const [device] = await rows(
+            c,
+            "SELECT sealed,tested_ms FROM push_devices WHERE device_id=? AND sealed IS NOT NULL FOR UPDATE",
+            [current],
+          );
+          if (!device) return 409;
+          if (Number(device.tested_ms) > ms - 60000) return 429;
+          await write(
+            c,
+            "UPDATE push_devices SET tested_ms=? WHERE device_id=?",
+            [ms, current],
+          );
+          return { test: String(device.sealed) };
+        }
+      }
+      return { ok: true };
+    }),
+  );
+  if (typeof result === "number" || !("test" in result)) return result;
+  if (!keys || !result.test) return 503;
+  const sent = await send(current, result.test, keys, true);
+  if (sent === "expired")
+    await access.database.withSession(async (_, c) => {
+      await write(
+        c,
+        "UPDATE push_devices SET sealed=NULL WHERE device_id=? AND sealed=?",
+        [current, result.test!],
+      );
+    });
+  return sent === "sent" ? { ok: true } : sent === "expired" ? 410 : 503;
+}

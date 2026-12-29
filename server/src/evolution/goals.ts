@@ -37,9 +37,10 @@ function trajectory(
   const points = new Map<string, bigint>();
   let value = 0n;
   if (g.mode === "income") {
+    if (ledger.some((m) => m.entry.kind === "loan" && !m.entry.day)) return;
     for (const m of ledger)
       if (
-        m.entry.day!.startsWith(String(b.year)) &&
+        m.entry.day?.startsWith(String(b.year)) &&
         (m.delta || m.entry.kind === "opening")
       )
         points.set(m.entry.day!, m.cash);

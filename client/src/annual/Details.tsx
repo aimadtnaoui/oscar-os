@@ -396,7 +396,8 @@ function Debts({ rows, goal, context }: Props) {
             {list.map((e) => (
               <div key={e.id}>
                 <button className="a-line" onClick={() => context.inspect(e)}>
-                  {kinds[e.kind]} · {e.day} · {e.note} · {mad(e.amount!)}
+                  {kinds[e.kind]} · {e.day ?? "بلا تاريخ"} · {e.note} ·{" "}
+                  {mad(e.amount!)}
                 </button>
                 {!!ledger.loans.get(e.id) && (
                   <button
@@ -504,7 +505,8 @@ export function Details({
       )}
       {mode === "clean" && (
         <p>
-          حسب الاقتراض المسجّل منذ 1 يناير. آخر اقتراض {rows.at(-1)?.day ?? "—"}{" "}
+          حسب الاقتراض المسجّل منذ 1 يناير. آخر اقتراض{" "}
+          {rows.some((e) => !e.day) ? "غير محدّد" : (rows.at(-1)?.day ?? "—")}{" "}
           {rows.length > 0 && "· لم يتحقق الشرط السنوي"}
         </p>
       )}

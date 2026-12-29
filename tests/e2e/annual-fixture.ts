@@ -1,3 +1,4 @@
+import { tick } from "../../server/src/notifications/tick";
 import { test as base, expect } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
@@ -10,6 +11,7 @@ export const test = base.extend<{
   annual: {
     capture: (name: string, width: number, height: number) => Promise<void>;
     origin: string;
+    notifyAt: (now: Date) => Promise<void>;
   };
 }>({
   annual: async ({ page }, use) => {
@@ -64,7 +66,17 @@ export const test = base.extend<{
       await page.locator("#password").fill(password);
       await page.locator("#password").press("Enter");
       await page.locator('nav a[href="#finance"]').waitFor();
-      await use({ capture, origin: access.origin });
+      await use({
+        capture,
+        origin: access.origin,
+        notifyAt: async (now) => {
+          await tick(
+            { ...access, clock: () => now },
+            undefined,
+            async () => "failed",
+          );
+        },
+      });
       expect(errors).toEqual([]);
     } finally {
       await closeBrowserServer(server);

@@ -137,10 +137,16 @@ export function ownerStore(database: Database) {
       );
     },
 
-    revoke(tokenHash: string) {
-      return database.withSession(async (db) => {
-        await db.delete(sessions).where(eq(sessions.tokenHash, tokenHash));
-      });
+    revoke(tokenHash: string, device = "") {
+      return database.withSession((db, c) =>
+        db.transaction(async (tx) => {
+          await tx.delete(sessions).where(eq(sessions.tokenHash, tokenHash));
+          await c.execute(
+            "UPDATE push_devices SET sealed=NULL WHERE session_id=? OR device_id=?",
+            [tokenHash, device],
+          );
+        }),
+      );
     },
   };
 }

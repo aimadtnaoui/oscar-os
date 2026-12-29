@@ -144,6 +144,7 @@ export const entry = z.strictObject({
     .string()
     .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
     .optional(),
+  deadline: date.optional(),
   end: date.optional(),
   next: date.optional(),
   month: month.optional(),

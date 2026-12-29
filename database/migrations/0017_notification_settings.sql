@@ -1,0 +1,5 @@
+CREATE TABLE notification_settings (
+  id TINYINT UNSIGNED PRIMARY KEY CHECK (id = 1),
+  revision INT UNSIGNED NOT NULL DEFAULT 1,
+  preferences TEXT CHARACTER SET utf8mb4 NOT NULL CHECK (JSON_VALID(preferences))
+) ENGINE=InnoDB;

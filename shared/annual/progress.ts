@@ -73,6 +73,11 @@ export function progress(g: Goal, b: Book, totals = balance(b.entries)) {
     }
     case "clean": {
       unit = "text";
+      if (of("loan").some((e) => !e.day)) {
+        blocked = true;
+        label = "اقتراض مسجّل دون تاريخ";
+        break;
+      }
       const recent = of("loan").sort(byDay).at(-1)?.day;
       blocked = !!recent;
       done = !blocked && b.today > b.year + "-12-31";

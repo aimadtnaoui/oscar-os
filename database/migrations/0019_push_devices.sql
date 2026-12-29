@@ -1,0 +1,8 @@
+CREATE TABLE push_devices (
+  device_id CHAR(64) CHARACTER SET ascii PRIMARY KEY,
+  session_id CHAR(64) CHARACTER SET ascii NOT NULL,
+  label VARCHAR(60) CHARACTER SET utf8mb4 NOT NULL,
+  sealed TEXT CHARACTER SET ascii NULL,
+  registered_ms BIGINT UNSIGNED NOT NULL,
+  tested_ms BIGINT UNSIGNED NOT NULL
+) ENGINE=InnoDB;

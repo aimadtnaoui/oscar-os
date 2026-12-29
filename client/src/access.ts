@@ -1,3 +1,4 @@
+import { stopLocalPush } from "./notifications/local";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   workspace,
@@ -128,6 +129,7 @@ export function useAccess() {
       setData(
         path === "logout" ? null : workspace.parse(await response.json()),
       );
+      if (path === "logout") void stopLocalPush();
       if (path === "years" || path === "settings") setSaved(true);
       channel.current?.postMessage(path === "logout" ? "logout" : "refresh");
     } catch {
