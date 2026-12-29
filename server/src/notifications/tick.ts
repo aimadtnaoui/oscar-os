@@ -116,39 +116,38 @@ export async function tick(access: OwnerAccess, keys = vapid(), sender = send) {
     const [row] = await rows(c, "SELECT GET_LOCK(" + lock + ",0) AS acquired");
     if (row?.acquired == null) throw Error();
     if (Number(row.acquired) === 0) return { busy: true };
-    if (Number(row?.acquired) !== 1) throw Error();
-    try {
-      await c.query(
-        "SET SESSION innodb_lock_wait_timeout=3, SESSION lock_wait_timeout=3",
-      );
-      const now = access.clock?.() ?? new Date();
-      const ms = now.getTime();
-      await write(
-        c,
-        "UPDATE push_deliveries SET phase='unknown' WHERE phase='sending' AND updated_ms<?",
-        [ms - 2 * minute],
-      );
-      await write(
-        c,
-        "UPDATE push_deliveries SET phase='cancelled' WHERE phase IN ('pending','retry') AND updated_ms<?",
-        [ms - 16 * minute],
-      );
-      const { list, created, allowed } = await db.transaction(async (tx) => {
-        const { preferences } = await config(c);
-        const allowed =
-          preferences.enabled && !windowAt(now, preferences.quiet).silent;
-        const list = allowed ? await candidates(tx, c, now, preferences) : [];
-        return { list, created: await record(c, list, ms), allowed };
-      });
-      const sent =
-        allowed && keys ? await dispatch(c, list, ms, keys, sender) : 0;
-      return { created, sent };
-    } finally {
-      const [released] = await rows(
-        c,
-        "SELECT RELEASE_LOCK(" + lock + ") AS released",
-      );
-      if (Number(released?.released) !== 1) throw Error();
-    }
+    if (Number(row.acquired) !== 1) throw Error();
+    // Like the migration lock, withSession destroys the connection on error.
+    await c.query(
+      "SET SESSION innodb_lock_wait_timeout=3, SESSION lock_wait_timeout=3",
+    );
+    const now = access.clock?.() ?? new Date();
+    const ms = now.getTime();
+    await write(
+      c,
+      "UPDATE push_deliveries SET phase='unknown' WHERE phase='sending' AND updated_ms<?",
+      [ms - 2 * minute],
+    );
+    await write(
+      c,
+      "UPDATE push_deliveries SET phase='cancelled' WHERE phase IN ('pending','retry') AND updated_ms<?",
+      [ms - 16 * minute],
+    );
+    const { list, created, allowed } = await db.transaction(async (tx) => {
+      const { preferences } = await config(c);
+      const allowed =
+        preferences.enabled && !windowAt(now, preferences.quiet).silent;
+      const list = allowed ? await candidates(tx, c, now, preferences) : [];
+      return { list, created: await record(c, list, ms), allowed };
+    });
+    const sent =
+      allowed && keys ? await dispatch(c, list, ms, keys, sender) : 0;
+
+    const [released] = await rows(
+      c,
+      "SELECT RELEASE_LOCK(" + lock + ") AS released",
+    );
+    if (Number(released?.released) !== 1) throw Error();
+    return { created, sent };
   });
 }
