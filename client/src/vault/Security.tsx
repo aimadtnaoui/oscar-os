@@ -23,6 +23,7 @@ import {
 import { api, putFile, message, Problem, type Shelf } from "./shelf";
 import { encryptItem, decryptItem, protect, reveal, fits } from "./crypto";
 
+import { Modal } from "./media";
 import { Gate, KeySettings } from "./Protection";
 import { keyInfo, type Access } from "./access";
 import type { KeyInfo } from "../../../shared/vault-access";
@@ -336,6 +337,7 @@ function Unlocked({
   }, [authorization, lifetime]);
   const active = entries.filter((x) => !x.trashed),
     trash = entries.filter((x) => x.trashed);
+  const [trashTarget, askTrash] = useState<string>();
   const [bin, showBin] = useState(false),
     [notice, notify] = useState("");
   const [discard, drop] = useState<string[]>([]);
@@ -453,16 +455,6 @@ function Unlocked({
   }
   function move(item: Item, action: SecretAction) {
     const current = item.id === draft.id;
-    if (
-      action === "trash" &&
-      !confirm(
-        "نقل «" +
-          item.title +
-          "» ومرفقاته إلى سلة المحذوفات؟" +
-          (current && changed ? " ستُفقد التعديلات غير المحفوظة." : ""),
-      )
-    )
-      return;
     if (
       action === "purge" &&
       !confirm(
@@ -855,10 +847,40 @@ function Unlocked({
                     <button
                       type="button"
                       className="v-trash-action v-remove"
-                      onClick={() => move(original, "trash")}
+                      onClick={() => askTrash(original.id)}
                     >
                       نقل إلى سلة المحذوفات
                     </button>
+                  )}
+                  {original && trashTarget === original.id && (
+                    <Modal
+                      title="نقل إلى سلة المحذوفات"
+                      close={() => askTrash(undefined)}
+                    >
+                      <p>
+                        هل تريد نقل «{original.title}» ومرفقاته إلى سلة
+                        المحذوفات؟
+                      </p>
+                      {changed && <p>ستُفقد التعديلات غير المحفوظة.</p>}
+                      <div className="v-line">
+                        <button
+                          type="button"
+                          onClick={() => askTrash(undefined)}
+                        >
+                          إلغاء
+                        </button>
+                        <button
+                          type="button"
+                          className="v-gold"
+                          onClick={() => {
+                            askTrash(undefined);
+                            move(original, "trash");
+                          }}
+                        >
+                          تأكيد النقل
+                        </button>
+                      </div>
+                    </Modal>
                   )}
                 </div>
               </>

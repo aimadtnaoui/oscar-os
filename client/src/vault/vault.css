@@ -685,6 +685,9 @@
   text-align: start;
   overflow-wrap: anywhere;
 }
+.v-security .v-modal {
+  width: min(92vw, 390px);
+}
 .vault .v-trash-action {
   justify-self: start;
   color: #c5bdb1;
