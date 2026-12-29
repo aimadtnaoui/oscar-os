@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, type ReactNode } from "react";
 import { z } from "zod";
 import {
   Trash2,
@@ -337,7 +337,13 @@ function Unlocked({
   }, [authorization, lifetime]);
   const active = entries.filter((x) => !x.trashed),
     trash = entries.filter((x) => x.trashed);
-  const [trashTarget, askTrash] = useState<string>();
+  const [confirmation, ask] = useState<{
+    title: string;
+    body: ReactNode;
+    action: string;
+    proceed: () => void;
+  }>();
+  const approvedLink = useRef<HTMLElement | null>(null);
   const [bin, showBin] = useState(false),
     [notice, notify] = useState("");
   const [discard, drop] = useState<string[]>([]);
@@ -369,14 +375,27 @@ function Unlocked({
       e.returnValue = true;
     };
     const guard = (e: MouseEvent) => {
-      if (
-        e.target instanceof Element &&
-        e.target.closest("nav a,.v-tabs button:not([aria-pressed=true])") &&
-        !confirm("مغادرة الخزنة وتجاهل التعديلات غير المحفوظة؟")
-      ) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
+      if (e.defaultPrevented || !(e.target instanceof Element)) return;
+      const target = e.target.closest<HTMLElement>(
+        "nav a,.v-tabs button:not([aria-pressed=true])",
+      );
+      if (!target || target === approvedLink.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      ask({
+        title: "مغادرة الخزنة",
+        body: <p>هل تريد مغادرة الخزنة وتجاهل التعديلات غير المحفوظة؟</p>,
+        action: "مغادرة الخزنة",
+        proceed: () => {
+          // Replay only this navigation, keeping the other navigation guards.
+          approvedLink.current = target;
+          try {
+            target.click();
+          } finally {
+            approvedLink.current = null;
+          }
+        },
+      });
     };
     window.addEventListener("beforeunload", warn);
     document.addEventListener("click", guard, true);
@@ -390,7 +409,16 @@ function Unlocked({
       title.current?.focus();
       return;
     }
-    if (changed && !confirm("تجاهل التعديلات غير المحفوظة؟")) return;
+    if (changed) {
+      ask({
+        title: "تجاهل التعديلات",
+        body: <p>هل تريد تجاهل التعديلات غير المحفوظة على العنصر الحالي؟</p>,
+        action: "تجاهل التعديلات",
+        proceed: () => openDraft(d),
+      });
+    } else openDraft(d);
+  }
+  function openDraft(d: Item) {
     edit(d);
     notify("");
     drop([]);
@@ -455,15 +483,6 @@ function Unlocked({
   }
   function move(item: Item, action: SecretAction) {
     const current = item.id === draft.id;
-    if (
-      action === "purge" &&
-      !confirm(
-        "حذف «" +
-          item.title +
-          "» وجميع مرفقاته نهائيًا؟ لا يمكن التراجع عن هذا الإجراء.",
-      )
-    )
-      return;
     void task("جارٍ تحديث الخزنة…", async (signal) => {
       const response = await api("/security/items", {
         method: "POST",
@@ -510,10 +529,37 @@ function Unlocked({
     });
   }
   function detach(f: Item["files"][number]) {
-    if (!confirm("حذف المرفق «" + f.name + "» نهائيًا عند تشفير العنصر وحفظه؟"))
-      return;
-    if (!original?.files.some((x) => x.id === f.id)) drop([...discard, f.id]);
-    edit({ ...draft, files: draft.files.filter((x) => x.id !== f.id) });
+    ask({
+      title: "حذف المرفق",
+      body: (
+        <p>
+          سيُحذف المرفق «{f.name}» نهائيًا عند الضغط على «تشفير وحفظ». لن ينتقل
+          إلى سلة المحذوفات.
+        </p>
+      ),
+      action: "إزالة المرفق",
+      proceed: () => {
+        if (!original?.files.some((x) => x.id === f.id))
+          drop([...discard, f.id]);
+        edit({ ...draft, files: draft.files.filter((x) => x.id !== f.id) });
+      },
+    });
+  }
+  function removeField(index: number) {
+    ask({
+      title: "حذف الحقل",
+      body: (
+        <p>
+          هل تريد إزالة الحقل رقم {index + 1} وقيمته؟ يسري الحذف عند الضغط على
+          «تشفير وحفظ».
+        </p>
+      ),
+      action: "إزالة الحقل",
+      proceed: () => {
+        toggle(-1);
+        edit({ ...draft, fields: draft.fields.filter((_, i) => i !== index) });
+      },
+    });
   }
   function switchList() {
     toggle(-1);
@@ -564,6 +610,26 @@ function Unlocked({
     Array.from(new Set(active.map((e) => e[key]).filter(Boolean))).map(
       (name) => <option key={name}>{name}</option>,
     );
+  const confirmationModal = confirmation && (
+    <Modal title={confirmation.title} close={() => ask(undefined)}>
+      {confirmation.body}
+      <div className="v-line">
+        <button type="button" onClick={() => ask(undefined)}>
+          إلغاء
+        </button>
+        <button
+          type="button"
+          className="v-gold"
+          onClick={() => {
+            ask(undefined);
+            confirmation.proceed();
+          }}
+        >
+          {confirmation.action}
+        </button>
+      </div>
+    </Modal>
+  );
   return (
     <>
       <div className="v-tools">
@@ -613,6 +679,7 @@ function Unlocked({
             signal={lifetime.signal}
             back={() => manage(undefined)}
           />
+          {confirmationModal}
         </fieldset>
       ) : (
         <>
@@ -650,7 +717,24 @@ function Unlocked({
                     </button>
                     <button
                       className="v-remove"
-                      onClick={() => move(item, "purge")}
+                      onClick={() =>
+                        ask({
+                          title: "حذف نهائي",
+                          body: (
+                            <>
+                              <p>
+                                سيُحذف العنصر «{item.title}» وجميع مرفقاته
+                                نهائيًا.
+                              </p>
+                              <p>
+                                <strong>لا يمكن التراجع عن هذا الإجراء.</strong>
+                              </p>
+                            </>
+                          ),
+                          action: "تأكيد الحذف النهائي",
+                          proceed: () => move(item, "purge"),
+                        })
+                      }
                     >
                       <Trash2 />
                       حذف نهائي
@@ -762,13 +846,7 @@ function Unlocked({
                         title="حذف الحقل"
                         className="v-remove"
                         aria-label={"حذف الحقل " + (i + 1)}
-                        onClick={() => {
-                          toggle(-1);
-                          edit({
-                            ...draft,
-                            fields: draft.fields.filter((_, j) => j !== i),
-                          });
-                        }}
+                        onClick={() => removeField(i)}
                       >
                         <Trash2 />
                       </button>
@@ -847,44 +925,30 @@ function Unlocked({
                     <button
                       type="button"
                       className="v-trash-action v-remove"
-                      onClick={() => askTrash(original.id)}
+                      onClick={() =>
+                        ask({
+                          title: "نقل إلى سلة المحذوفات",
+                          body: (
+                            <>
+                              <p>
+                                هل تريد نقل «{original.title}» ومرفقاته إلى سلة
+                                المحذوفات؟
+                              </p>
+                              {changed && <p>ستُفقد التعديلات غير المحفوظة.</p>}
+                            </>
+                          ),
+                          action: "تأكيد النقل",
+                          proceed: () => move(original, "trash"),
+                        })
+                      }
                     >
                       نقل إلى سلة المحذوفات
                     </button>
                   )}
-                  {original && trashTarget === original.id && (
-                    <Modal
-                      title="نقل إلى سلة المحذوفات"
-                      close={() => askTrash(undefined)}
-                    >
-                      <p>
-                        هل تريد نقل «{original.title}» ومرفقاته إلى سلة
-                        المحذوفات؟
-                      </p>
-                      {changed && <p>ستُفقد التعديلات غير المحفوظة.</p>}
-                      <div className="v-line">
-                        <button
-                          type="button"
-                          onClick={() => askTrash(undefined)}
-                        >
-                          إلغاء
-                        </button>
-                        <button
-                          type="button"
-                          className="v-gold"
-                          onClick={() => {
-                            askTrash(undefined);
-                            move(original, "trash");
-                          }}
-                        >
-                          تأكيد النقل
-                        </button>
-                      </div>
-                    </Modal>
-                  )}
                 </div>
               </>
             )}
+            {confirmationModal}
             {notice && (
               <small className="v-outcome" role="status">
                 {notice}

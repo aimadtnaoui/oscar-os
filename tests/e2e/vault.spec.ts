@@ -746,9 +746,11 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
       const click = (name: string) => btn(name).click();
       const fill = (label: string, text: string) =>
         page.getByPlaceholder(label, { exact: true }).fill(text);
-      const confirm = async (name: string, accept = true) => {
-        page.once("dialog", (d) => (accept ? d.accept() : d.dismiss()));
-        await click(name);
+      const prompt = page.getByRole("dialog");
+      const decide = async (button: string, action: string) => {
+        await click(button);
+        await prompt.getByRole("button", { name: action, exact: true }).click();
+        await expect(prompt).toHaveCount(0);
       };
       const unlock = async () => {
         await click("خزنتي الخاصة");
@@ -913,8 +915,17 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
       await fill("اسم الحقل", label);
       await fill("القيمة", value);
       await click("حقل");
-      await page.getByPlaceholder("القيمة").last().fill(randomUUID());
+      const second = randomUUID();
+      const values = page.getByPlaceholder("القيمة");
+      await values.last().fill(second);
       await click("حذف الحقل 2");
+      await expect(prompt).toContainText("الحقل رقم 2");
+      await expect(prompt).not.toContainText(second);
+      await click("إلغاء");
+      await expect(values.last()).toHaveValue(second);
+      await decide("حذف الحقل 2", "إزالة الحقل");
+      await expect(values).toHaveCount(1);
+      await expect(values).toHaveValue(value);
       const upload = page.waitForRequest((r) =>
         r.url().startsWith(api + "/files/sealed/"),
       );
@@ -928,7 +939,10 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
       await save();
       await age(extra);
       expect((await cleanup()).ok()).toBe(true);
-      await confirm("حذف المرفق tmp.bin");
+      await decide("حذف المرفق tmp.bin", "إغلاق");
+      await expect(btn("tmp.bin")).toBeVisible();
+      await decide("حذف المرفق tmp.bin", "إزالة المرفق");
+      await expect(btn("tmp.bin")).toHaveCount(0);
       expect((await readFile(path(extra))).length).toBeGreaterThan(
         bytes.length,
       );
@@ -991,7 +1005,15 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBe(375);
-      await confirm("حذف نهائي", false);
+      const beforePurgeCancel = moves;
+      await click("حذف نهائي");
+      await expect(prompt).toContainText(title);
+      await expect(prompt).toContainText("وجميع مرفقاته");
+      await expect(prompt).toContainText("لا يمكن التراجع");
+      await click("إلغاء");
+      await expect(prompt).toHaveCount(0);
+      expect(moves).toBe(beforePurgeCancel);
+      expect((await readFile(path(oldFile))).equals(sealed)).toBe(true);
       await click("استعادة");
       await expect(page.getByText("السلة فارغة")).toBeVisible();
       expect((await send(itemAction("purge", deleted.revision))).status()).toBe(
@@ -1038,7 +1060,7 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
       await click(title);
       await expect(page.getByPlaceholder("عنوان العنصر")).toHaveValue(title);
       // Unsaved removals must not change the attachments on the stored item.
-      await confirm("حذف المرفق " + name);
+      await decide("حذف المرفق " + name, "إزالة المرفق");
       await openTrash();
       await expect(dialog).toContainText("ستُفقد التعديلات غير المحفوظة");
       await click("تأكيد النقل");
@@ -1049,8 +1071,13 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
       const held = join(root, "held");
       await rename(path(oldFile), held);
       await symlink(held, path(oldFile));
-      await confirm("حذف نهائي");
+      const beforePurge = moves;
+      await click("حذف نهائي");
+      await expect(prompt).toContainText(title);
+      expect(moves).toBe(beforePurge);
+      await click("تأكيد الحذف النهائي");
       await expect(page.getByText("السلة فارغة")).toBeVisible();
+      expect(moves).toBe(beforePurge + 1);
       await expect(page.locator(".v-outcome")).toContainText("حُجب الوصول");
       expect(
         (
@@ -1093,6 +1120,17 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
           )[0],
       );
       expect(empty).toHaveLength(1);
+
+      await fill("عنوان العنصر", "مسودة");
+      await decide("عنصر جديد", "إلغاء");
+      await expect(page.getByPlaceholder("عنوان العنصر")).toHaveValue("مسودة");
+      await decide("عنصر جديد", "تجاهل التعديلات");
+      await expect(page.getByPlaceholder("عنوان العنصر")).toHaveValue("");
+      await fill("عنوان العنصر", "مسودة");
+      await decide("ذكرياتي", "إلغاء");
+      await expect(page.getByPlaceholder("عنوان العنصر")).toHaveValue("مسودة");
+      await decide("ذكرياتي", "مغادرة الخزنة");
+      await expect(btn("ذكرياتي")).toHaveAttribute("aria-pressed", "true");
     },
     async ({ db }, root) => {
       await mkdir(join(root, "vault-v1"), { mode: 0o700 });
