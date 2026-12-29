@@ -1,17 +1,18 @@
 import { maxFile, type Of } from "../../../shared/vault";
-type Bytes = Uint8Array<ArrayBuffer>;
+export type Bytes = Uint8Array<ArrayBuffer>;
 const encode = (s: string) => new TextEncoder().encode(s);
-const random = (length: number) =>
+export const random = (length: number) =>
   crypto.getRandomValues(new Uint8Array(length));
-const base64 = (b: Bytes) =>
+export const base64 = (b: Bytes) =>
   btoa(Array.from(b, (x) => String.fromCharCode(x)).join(""));
-const decode = (s: string) => Uint8Array.from(atob(s), (x) => x.charCodeAt(0));
-const key = (bytes: Bytes) =>
+export const decode = (s: string) =>
+  Uint8Array.from(atob(s), (x) => x.charCodeAt(0));
+export const key = (bytes: Bytes) =>
   crypto.subtle.importKey("raw", bytes, "AES-GCM", false, [
     "encrypt",
     "decrypt",
   ]);
-async function importAndClear(bytes: Bytes) {
+export async function importAndClear(bytes: Bytes) {
   try {
     if (bytes.length !== 32) throw Error();
     return await key(bytes);
@@ -20,7 +21,10 @@ async function importAndClear(bytes: Bytes) {
   }
 }
 export function derive(password: string, salt: Bytes) {
-  return new Promise<CryptoKey>((resolve, reject) => {
+  return argonBytes(password, salt).then(importAndClear);
+}
+export function argonBytes(password: string, salt: Bytes) {
+  return new Promise<Bytes>((resolve, reject) => {
     const worker = new Worker(new URL("./vault-kdf.ts", import.meta.url), {
       type: "module",
     });
@@ -32,7 +36,7 @@ export function derive(password: string, salt: Bytes) {
     worker.onmessage = ({ data }: MessageEvent<Bytes | null>) => {
       worker.terminate();
       if (!data) return reject(new Error());
-      resolve(importAndClear(data));
+      resolve(data);
     };
     worker.postMessage({ password, salt });
   });
@@ -45,7 +49,7 @@ function params(iv: Bytes, purpose: string) {
     tagLength: 128,
   };
 }
-async function seal(k: CryptoKey, purpose: string, b: Bytes) {
+export async function seal(k: CryptoKey, purpose: string, b: Bytes) {
   const iv = random(12);
   const encrypted = await crypto.subtle.encrypt(params(iv, purpose), k, b);
   const box = new Uint8Array(encrypted.byteLength + 12);
@@ -53,7 +57,7 @@ async function seal(k: CryptoKey, purpose: string, b: Bytes) {
   box.set(new Uint8Array(encrypted), 12);
   return box;
 }
-async function open(k: CryptoKey, purpose: string, box: Bytes) {
+export async function open(k: CryptoKey, purpose: string, box: Bytes) {
   return new Uint8Array(
     await crypto.subtle.decrypt(
       params(box.slice(0, 12), purpose),
@@ -65,9 +69,9 @@ async function open(k: CryptoKey, purpose: string, box: Bytes) {
 type Kdf = typeof derive;
 // A separate random capability accompanies the master inside each authenticated
 // envelope. Only a digest of that capability is persisted for API authorization.
-async function envelope(
+export async function envelope(
   k: CryptoKey,
-  role: "password" | "recovery",
+  role: "password" | "recovery" | "word" | "question",
   master: Bytes,
 ) {
   const bytes = random(64);
@@ -105,7 +109,7 @@ export async function setup(password: string, kdf = derive) {
   try {
     const { grant, fields } = await wrap(master, password, kdf);
     const reset = await envelope(await key(recovery), "recovery", master);
-    const keys: Of<"keys"> = {
+    const keys: Extract<Of<"keys">, { version: 2 }> = {
       kind: "keys",
       version: 2,
       ...fields,
@@ -118,7 +122,11 @@ export async function setup(password: string, kdf = derive) {
     recovery.fill(0);
   }
 }
-export async function unlock(keys: Of<"keys">, password: string, kdf = derive) {
+export async function unlock(
+  keys: Extract<Of<"keys">, { version: 2 }>,
+  password: string,
+  kdf = derive,
+) {
   const bytes = await open(
     await kdf(password, decode(keys.salt)),
     "keys-v2/password",
@@ -135,7 +143,7 @@ export async function unlock(keys: Of<"keys">, password: string, kdf = derive) {
   }
 }
 export async function recover(
-  keys: Of<"keys">,
+  keys: Extract<Of<"keys">, { version: 2 }>,
   code: string,
   password: string,
   kdf = derive,

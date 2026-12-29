@@ -1,4 +1,10 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import {
+  authorize,
+  attempt,
+  configure,
+  describe,
+  readPepper,
+} from "./methods.js";
 import { Router, type Request } from "express";
 import { ZodError } from "zod";
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
@@ -94,18 +100,6 @@ async function currentKeys(c: PoolConnection, lock = false) {
   requireVault(doc.kind === "keys", 503);
   return { doc, revision };
 }
-type Keys = NonNullable<Awaited<ReturnType<typeof currentKeys>>>;
-function authorize(req: Request, keys: Keys | null, recovery = false) {
-  const match = /^Vault ([1-9]\d*)\.([A-Za-z0-9+/]{43}=)$/.exec(
-    req.get("authorization") ?? "",
-  );
-  requireVault(keys && match && String(keys.revision) === match[1], 412);
-  const proof = createHash("sha256")
-    .update(Buffer.from(match[2]!, "base64"))
-    .digest();
-  const expected = recovery ? keys.doc.recoveryHash : keys.doc.accessHash;
-  requireVault(timingSafeEqual(proof, Buffer.from(expected, "hex")), 412);
-}
 function decodePage(rows: RowDataPacket[], group: string) {
   const damaged: string[] = [];
   const valid = [];
@@ -136,6 +130,7 @@ export function vaultRoutes(
   root?: string,
 ) {
   const api = Router();
+  const pepper = readPepper();
   // The shared pool rejects overflow. A burst of thumbnails uses one slot
   // for metadata at a time, giving writes and the rest of OSCAR headroom.
   let tail = Promise.resolve();
@@ -193,21 +188,42 @@ export function vaultRoutes(
     next();
   });
   api.get("/security/keys", async (_, res) => {
-    const keys = await read(async (c) => {
-      const current = await currentKeys(c);
-      if (!current)
-        requireVault(
-          !(
-            await query(
-              c,
-              "SELECT 1 FROM vault_records WHERE section_name='security' LIMIT 1",
-            )
-          ).length,
-          503,
-        );
-      return current;
-    });
+    const keys = await access.database.withSession((orm, c) =>
+      orm.transaction(() => accessSnapshot(c)),
+    );
     res.json(keys);
+  });
+  async function accessSnapshot(c: PoolConnection) {
+    const current = await currentKeys(c);
+    if (!current)
+      requireVault(
+        !(
+          await query(
+            c,
+            "SELECT 1 FROM vault_records WHERE section_name='security' LIMIT 1",
+          )
+        ).length,
+        503,
+      );
+    return describe(c, current, !!pepper);
+  }
+  api.post("/security/attempt", async (req, res) => {
+    requireVault(req.is("application/json"), 415);
+    const session = token(req)!;
+    res.json(
+      await commit(session, async (c) =>
+        attempt(c, await currentKeys(c, true), req, session, pepper),
+      ),
+    );
+  });
+  api.post("/security/configure", async (req, res) => {
+    requireVault(req.is("application/json"), 415);
+    const session = token(req)!;
+    res.json(
+      await commit(session, async (c) =>
+        configure(c, await currentKeys(c, true), req, session, pepper),
+      ),
+    );
   });
   api.get("/security/status", async (req, res) => {
     authorize(req, await read((c) => currentKeys(c)));
@@ -269,6 +285,7 @@ export function vaultRoutes(
   api.post("/", async (req, res) => {
     requireVault(req.is("application/json"), 415);
     const { doc, revision, request } = saveInput.parse(req.body);
+    requireVault(doc.kind !== "keys", 403);
     const key = recordKey(doc),
       payload = JSON.stringify(doc);
     requireVault(Buffer.byteLength(payload) <= recordLimit(doc), 413);
@@ -281,21 +298,6 @@ export function vaultRoutes(
           " FROM vault_records WHERE record_key=? FOR UPDATE",
         [key],
       );
-      if (doc.kind === "keys" && old) {
-        const previous = unpack(old);
-        requireVault(previous.doc.kind === "keys", 503);
-        authorize(
-          req,
-          { doc: previous.doc, revision: previous.revision },
-          true,
-        );
-        requireVault(
-          previous.doc.recoveryBox === doc.recoveryBox &&
-            previous.doc.recoveryHash === doc.recoveryHash &&
-            previous.doc.accessHash !== doc.accessHash,
-          409,
-        );
-      }
       if (old?.request_key === request) {
         requireVault(JSON.stringify(unpack(old).doc) === payload, 409);
         return unpack(old);

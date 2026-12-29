@@ -1,5 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
-import { randomUUID } from "node:crypto";
+import { argon2id } from "hash-wasm";
+import { encryptItem, setup } from "../../client/src/vault/crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, rm, readFile, symlink, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -20,7 +22,11 @@ type Fixture = {
   root: string;
   isolated: Awaited<ReturnType<typeof isolatedDatabase>>;
 };
-async function withVault(page: Page, work: (f: Fixture) => Promise<void>) {
+async function withVault(
+  page: Page,
+  work: (f: Fixture) => Promise<void>,
+  seed?: (database: Fixture["isolated"]) => Promise<void>,
+) {
   test.setTimeout(120000);
   const isolated = await isolatedDatabase(
     engines.find((e) => e.version === "12.3.4")!.image,
@@ -34,10 +40,14 @@ async function withVault(page: Page, work: (f: Fixture) => Promise<void>) {
     };
   const prev = process.env.STORAGE_ROOT;
   process.env.STORAGE_ROOT = root;
+  const prior = process.env.VAULT_PEPPER;
+  process.env.VAULT_PEPPER = randomBytes(32).toString("hex");
   const server = createApp("dist/client", isolated.db.ready, access).listen(
     0,
     "127.0.0.1",
   );
+  if (prior === undefined) delete process.env.VAULT_PEPPER;
+  else process.env.VAULT_PEPPER = prior;
   if (prev === undefined) delete process.env.STORAGE_ROOT;
   else process.env.STORAGE_ROOT = prev;
   try {
@@ -54,7 +64,13 @@ async function withVault(page: Page, work: (f: Fixture) => Promise<void>) {
     await page.locator("#password").fill(password);
     await page.locator("#password").press("Enter");
     await page.locator("nav").waitFor();
-    expect(await migrateAtStartup(isolated.db, plan)).toBe(plan.length - 11);
+    if (seed) {
+      await migrateAtStartup(isolated.db, plan.slice(0, 13));
+      await seed(isolated);
+    }
+    expect(await migrateAtStartup(isolated.db, plan)).toBe(
+      plan.length - (seed ? 13 : 11),
+    );
     await page.locator("nav a[href='#vault']").click();
     await work({ origin, api, password, root, isolated });
   } finally {
@@ -212,8 +228,10 @@ test("vault upgrade, private books, standalone collections and browser-only secr
     await page.clock.fastForward(301000);
     await expect(btn("فتح الخزنة")).toBeVisible();
     await expect(page.getByText(secret)).toHaveCount(0);
+    await btn("هل نسيت كلمة المرور؟").click();
     await btn("استخدام مفتاح الاسترجاع").click();
     await page.getByPlaceholder("مفتاح الاسترجاع").fill(code);
+    await btn("تحقق").click();
     const next = randomUUID();
     await page.getByPlaceholder("كلمة مرور جديدة").fill(next);
     await page.getByPlaceholder("تأكيد كلمة المرور").fill(next);
@@ -376,8 +394,10 @@ test("vault safeguards: damaged entries, old devices, sealed files and UTF-8 aut
           ).toBeVisible();
       }
       await btn(page, "قفل الآن").click();
+      await btn(page, "هل نسيت كلمة المرور؟").click();
       await btn(page, "استخدام مفتاح الاسترجاع").click();
       await page.getByPlaceholder("مفتاح الاسترجاع").fill(code);
+      await btn(page, "تحقق").click();
       await page.getByPlaceholder("كلمة مرور جديدة").fill(next);
       await page.getByPlaceholder("تأكيد كلمة المرور").fill(next);
       await btn(page, "استرجاع").click();
@@ -429,4 +449,252 @@ test("vault safeguards: damaged entries, old devices, sealed files and UTF-8 aut
       await tab.close();
     }
   });
+});
+
+test("independent recovery upgrades v2 without rewriting secrets and locks across sessions", async ({
+  page,
+  browser,
+}) => {
+  const pass = randomUUID(),
+    title = randomUUID();
+  const digits = String(randomInt(1e9, 1e10)),
+    word = randomUUID(),
+    arabic = "اختبار " + randomUUID();
+  const month = String(randomInt(1, 13)).padStart(2, "0"),
+    year = String(randomInt(1900, 2026));
+  const legacy = await setup(pass, async (password, salt) => {
+    const bytes = await argon2id({
+      password,
+      salt,
+      iterations: 3,
+      memorySize: 65536,
+      parallelism: 1,
+      hashLength: 32,
+      outputType: "binary",
+    });
+    return crypto.subtle.importKey(
+      "raw",
+      new Uint8Array(bytes),
+      "AES-GCM",
+      false,
+      ["encrypt", "decrypt"],
+    );
+  });
+  const item = await encryptItem(legacy.master, randomUUID(), {
+    title,
+    folder: "",
+    category: "",
+    fields: [],
+    files: [],
+  });
+  const button = (p: Page, name: string) =>
+    p.getByRole("button", { name, exact: true });
+  const click = (p: Page, name: string) => button(p, name).click();
+  const fill = (p: Page, label: string, value: string) =>
+    p.getByPlaceholder(label, { exact: true }).fill(value);
+  const pw = async (p: Page, value: string) => {
+    await fill(p, "كلمة مرور جديدة", value);
+    await fill(p, "تأكيد كلمة المرور", value);
+  };
+  const date = async (p: Page) => {
+    await p.getByLabel("الشهر", { exact: true }).selectOption(month);
+    await p.getByLabel("السنة", { exact: true }).fill(year);
+  };
+  const restored = (p: Page) =>
+    expect(p.getByPlaceholder("عنوان العنصر")).toHaveValue(title, {
+      timeout: 12000,
+    });
+  const finish = async (p: Page, password: string) => {
+    await click(p, "تحقق");
+    await pw(p, password);
+    await click(p, "استرجاع");
+    await restored(p);
+  };
+  const edit = async (p: Page, name: string, pass: string) => {
+    await p.getByRole("button", { name: new RegExp("^" + name) }).click();
+    await fill(p, "كلمة المرور الحالية", pass);
+  };
+  const save = async (p: Page, label = "حفظ التغييرات") => {
+    await click(p, label);
+    await expect(p.getByText(/حُفظت التغييرات/)).toBeVisible({ timeout: 12000 });
+  };
+  await withVault(
+    page,
+    async ({ origin, api, password, isolated }) => {
+      const headers = { Origin: origin, "X-Oscar": "1" };
+      const info = async () =>
+        (await page.request.get(api + "/security/keys")).json();
+      const posted: string[] = [];
+      page.on("request", (r) => {
+        if (r.url().startsWith(api) && r.postData()) posted.push(r.postData()!);
+      });
+      await page.setViewportSize({ width: 375, height: 820 });
+      await click(page, "خزنتي الخاصة");
+      await fill(page, "كلمة مرور الخزنة", pass);
+      await click(page, "إظهار كلمة مرور الخزنة");
+      await expect(page.getByPlaceholder("كلمة مرور الخزنة")).toHaveAttribute(
+        "type",
+        "text",
+      );
+      await click(page, "إخفاء كلمة مرور الخزنة");
+      await click(page, "فتح الخزنة");
+      await restored(page);
+      await click(page, "إعدادات الحماية");
+      await edit(page, "كلمة المرور", pass);
+      await pw(page, digits.slice(1));
+      await click(page, "حفظ التغييرات");
+      await expect(page.locator(".v-lock [role=alert]")).toBeVisible();
+      await pw(page, digits);
+      await save(page);
+      const upgraded = await info();
+      expect(upgraded.keys.doc.version).toBe(3);
+      expect(upgraded.keys.doc.recoveryBox === legacy.keys.recoveryBox).toBe(
+        true,
+      );
+      expect(upgraded.keys.doc.passwordBox).toBeUndefined();
+      expect(
+        (
+          await page.request.post(api, {
+            headers,
+            data: { revision: 2, request: randomUUID(), doc: legacy.keys },
+          })
+        ).status(),
+      ).toBe(403);
+      await edit(page, "كلمة الاسترجاع", digits);
+      await fill(page, "كلمة الاسترجاع", word);
+      await click(page, "إضافة صيغة");
+      await fill(page, "صيغة إضافية 1", arabic);
+      await save(page);
+      await edit(page, "سؤال الأمان", digits);
+      await date(page);
+      await save(page);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBe(375);
+      await click(page, "قفل الآن");
+      const other = await browser.newPage();
+      try {
+        await other.goto(origin + "/#vault");
+        await other.locator("#password").fill(password);
+        await other.locator("#password").press("Enter");
+        await click(other, "خزنتي الخاصة");
+        const wrong = async (p: Page, method: string, revision: number) => {
+          const res = await p.request.post(api + "/security/attempt", {
+            headers,
+            data: {
+              method,
+              revision,
+              proof: randomBytes(32).toString("base64"),
+            },
+          });
+          expect(res.ok()).toBe(true);
+          return (await res.json()).error;
+        };
+        const { revision } = (await info()).keys;
+        const results = await Promise.all(
+          [page, other, page, other].map((p) => wrong(p, "question", revision)),
+        );
+        expect(results.sort()).toEqual([
+          "disabled",
+          "disabled",
+          "invalid",
+          "invalid",
+        ]);
+        await other.reload();
+        await click(other, "خزنتي الخاصة");
+        await click(other, "هل نسيت كلمة المرور؟");
+        await expect(button(other, "استخدام سؤال الأمان")).toBeDisabled();
+        await click(other, "استخدام كلمة الاسترجاع");
+        await fill(other, "كلمة الاسترجاع", word.toUpperCase());
+        const next = randomUUID();
+        await finish(other, next);
+        expect((await info()).disabled).toBe(true);
+        await click(other, "إعدادات الحماية");
+        await edit(other, "سؤال الأمان", next);
+        await other.getByRole("checkbox", { name: /إعادة تفعيل/ }).check();
+        await save(other);
+        await click(other, "قفل الآن");
+        await click(other, "هل نسيت كلمة المرور؟");
+        await click(other, "استخدام سؤال الأمان");
+        await date(other);
+        await finish(other, digits);
+        await click(other, "قفل الآن");
+        await click(other, "هل نسيت كلمة المرور؟");
+        await click(other, "استخدام كلمة الاسترجاع");
+        await fill(other, "كلمة الاسترجاع", arabic);
+        await finish(other, next);
+        await click(other, "إعدادات الحماية");
+        await edit(other, "مفتاح الاسترجاع", next);
+        await click(other, "توليد مفتاح جديد");
+        const newCode = await other.locator(".v-lock code").innerText();
+        await save(other, "حفظت المفتاح · إبطال السابق");
+        await click(other, "قفل الآن");
+        await click(other, "هل نسيت كلمة المرور؟");
+        await click(other, "استخدام مفتاح الاسترجاع");
+        await fill(other, "مفتاح الاسترجاع", legacy.code);
+        await click(other, "تحقق");
+        await expect(other.locator(".v-lock [role=alert]")).toBeVisible();
+        await fill(other, "مفتاح الاسترجاع", newCode);
+        await finish(other, digits);
+        const latest = await info();
+        for (let i = 0; i < 5; i++)
+          expect(await wrong(other, "word", latest.keys.revision)).toBe(
+            i === 4 ? "wait" : "invalid",
+          );
+        expect(await wrong(page, "word", latest.keys.revision)).toBe("wait");
+        const rows = await isolated.db.withSession(
+          async (_, c) => (await c.execute("SELECT * FROM vault_methods"))[0],
+        );
+        const sent = posted.join(""),
+          stored = JSON.stringify([rows, latest]);
+        for (const secret of [
+          pass,
+          digits,
+          word,
+          arabic,
+          month + "/" + year,
+          title,
+          legacy.code,
+          newCode,
+        ])
+          expect((sent + stored).includes(secret)).toBe(false);
+        for (const raw of posted) {
+          const body = JSON.parse(raw);
+          for (const variant of [
+            ...(body.password?.variants ?? []),
+            ...(body.method?.variants ?? []),
+          ]) {
+            expect(
+              stored.includes(variant.box) || stored.includes(variant.proof),
+            ).toBe(false);
+          }
+        }
+        const unchanged = await isolated.db.withSession(
+          async (_, c) =>
+            (
+              await c.execute(
+                "SELECT 1 FROM vault_records WHERE record_key=? AND revision=1 AND payload=?",
+                ["secret-" + item.id, JSON.stringify(item)],
+              )
+            )[0],
+        );
+        expect(unchanged).toHaveLength(1);
+      } finally {
+        await other.close();
+      }
+    },
+    async ({ db }) => {
+      await db.withSession(async (_, c) => {
+        for (const [name, doc] of [
+          ["keys", legacy.keys],
+          ["secret-" + item.id, item],
+        ] as const) {
+          await c.execute(
+            "INSERT INTO vault_records(record_key,section_name,revision,request_key,payload) VALUES(?,'security',1,?,?)",
+            [name, randomUUID(), JSON.stringify(doc)],
+          );
+        }
+      });
+    },
+  );
 });
