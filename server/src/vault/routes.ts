@@ -362,6 +362,8 @@ export function vaultRoutes(
     res.json(await cleanRemoved(read, root));
   });
   api.post("/security/items", async (req, res) => {
+    // Fixed stages only. Driver exceptions may contain SQL and private values.
+    res.locals.itemStage = "request";
     requireVault(req.is("application/json"), 415);
     const { action, id, revision, request, files } = moveInput.parse(req.body);
     const key = "secret-" + id;
@@ -370,8 +372,10 @@ export function vaultRoutes(
       restore: "security",
       purge: "security_purged",
     }[action];
+    res.locals.itemStage = "access";
     await commit(token(req)!, async (c) => {
       authorize(req, await currentKeys(c, true));
+      res.locals.itemStage = "record";
       const [old] = await query(
         c,
         "SELECT section_name,request_key," +
@@ -395,22 +399,29 @@ export function vaultRoutes(
       );
       const { doc } = unpack(old);
       requireVault(doc.kind === "secret" && doc.id === id, 409);
+      res.locals.itemStage = "links";
       if (action === "trash")
         await reconcile(c, id, revision, {
           before: files,
           after: files,
           discard: [],
         });
-      if (action === "purge")
+      if (action === "purge") {
         await c.execute(
           "UPDATE vault_sealed_links SET phase='removing' WHERE item_id=? AND phase IN ('linked','staged')",
           [id],
         );
-      // Keep a content-free tombstone so a stale create cannot resurrect a purged UUID.
+      }
+      res.locals.itemStage = "write";
+      // Moves only change metadata. Only a purge can replace the ciphertext
+      // with a tombstone that prevents a stale create from reusing the UUID.
       await c.execute(
-        "UPDATE vault_records SET section_name=?,revision=revision+1,request_key=?,payload=IF(?='security_purged','{}',payload) WHERE record_key=?",
-        [target, request, target, key],
+        action === "purge"
+          ? "UPDATE vault_records SET section_name=?,revision=revision+1,request_key=?,payload='{}' WHERE record_key=?"
+          : "UPDATE vault_records SET section_name=?,revision=revision+1,request_key=? WHERE record_key=?",
+        [target, request, key],
       );
+      res.locals.itemStage = "commit";
     });
     res.json({
       revision: revision + 1,
@@ -487,6 +498,8 @@ export function vaultRoutes(
           : error?.code === "EEXIST" || error?.code === "ER_DUP_ENTRY"
             ? 409
             : 503;
+    if (res.locals.itemStage)
+      res.set("X-Oscar-Item-Stage", res.locals.itemStage);
     res.status(status).json({ error: "VAULT_UNAVAILABLE" });
   }) satisfies import("express").ErrorRequestHandler);
   return api;

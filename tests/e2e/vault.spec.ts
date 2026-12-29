@@ -765,8 +765,9 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
           "تم الحفظ",
         );
       };
+      const toTrash = "نقل إلى سلة المحذوفات";
       const bin = () =>
-        page.getByRole("button", { name: /سلة المحذوفات/ }).click();
+        page.getByRole("button", { name: /^سلة المحذوفات/ }).click();
       const path = (file: string) => join(root, "vault-v1", file);
       const sent: string[] = [];
       page.on("request", (r) => {
@@ -846,7 +847,42 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
         code: "ENOENT",
       });
       expect((await readFile(path(oldFile))).equals(sealed)).toBe(true);
-      await click("تعديل عنصر");
+      const titles = page.locator(".v-security .v-list button");
+      await expect(titles).toHaveText(["عنصر"]);
+      await expect(titles.locator("svg")).toHaveCount(0);
+      await click("عنصر");
+      await expect(page.getByPlaceholder("عنوان العنصر")).toBeFocused();
+      // Cause a real SQL failure after the legacy link was inserted, on tmpfs only.
+      await isolated.db.withSession(async (_, c) => {
+        await c.query(`CREATE TRIGGER refuse_move BEFORE UPDATE ON vault_records
+          FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='private fixture error'`);
+      });
+      const refused = page.waitForResponse(actionUrl);
+      await confirm(toTrash);
+      const failure = await refused;
+      expect(failure.status()).toBe(503);
+      expect(failure.headers()["x-oscar-item-stage"]).toBe("write");
+      await expect(page.locator(".v-outcome[role=alert]")).toContainText(
+        "503 · write",
+      );
+      await expect(titles).toHaveText(["عنصر"]);
+      await isolated.db.withSession(async (_, c) => {
+        const [links] = await c.execute(
+          "SELECT file_id FROM vault_sealed_links WHERE item_id=? AND phase='linked'",
+          [id],
+        );
+        expect(links).toHaveLength(0);
+        await c.query("DROP TRIGGER refuse_move");
+      });
+      // Trash a pre-0015 item before any edit has linked its encrypted file.
+      await confirm(toTrash);
+      await expect(titles).toHaveCount(0);
+      await bin();
+      await click("استعادة");
+      await expect(page.getByText("السلة فارغة")).toBeVisible();
+      await click("العودة إلى العناصر");
+      await expect(btn(name)).toBeVisible();
+      expect((await readFile(path(oldFile))).equals(sealed)).toBe(true);
       await fill("عنوان العنصر", title);
       await fill("مجلد", "أ");
       await fill("تصنيف", "ب");
@@ -879,23 +915,28 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
       expect(
         (await page.request.get(api + "/files/" + extra, { headers })).status(),
       ).toBe(404);
-      expect((await send(itemAction("purge", 3))).status()).toBe(409);
+      expect((await send(itemAction("purge", 5))).status()).toBe(409);
       const rejected = await page.request.post(actionUrl, {
         headers: { Origin: origin, "X-Oscar": "1" },
-        data: itemAction("trash", 3),
+        data: itemAction("trash", 5),
       });
       expect(rejected.status()).toBe(412);
-      await confirm("حذف " + title, false);
-      await expect(btn(title)).toBeVisible();
-      const moving = page.waitForRequest(actionUrl);
-      await confirm("حذف " + title);
-      await expect(btn(title)).toHaveCount(0);
-      expect((await send((await moving).postDataJSON())).ok()).toBe(true);
       const list = async () =>
         (await (await page.request.get(api + "/security", { headers })).json())
           .rows;
+      const [saved] = await list();
+      await confirm(toTrash, false);
+      await expect(btn(title)).toBeVisible();
+      const moving = page.waitForRequest(actionUrl);
+      await confirm(toTrash);
+      await expect(btn(title)).toHaveCount(0);
+      expect((await send((await moving).postDataJSON())).ok()).toBe(true);
       const [deleted] = await list();
-      expect(deleted.trashed).toBe(true);
+      expect(deleted).toEqual({
+        ...saved,
+        revision: saved.revision + 1,
+        trashed: true,
+      });
       expect(
         (
           await page.request.post(api, {
@@ -942,6 +983,7 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
         true,
       );
       await click("عنصر جديد");
+      await expect(btn(toTrash)).toHaveCount(0);
       await fill("عنوان العنصر", "يبقى");
       await save();
       const other = (await list()).find(
@@ -956,7 +998,20 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
           })
         ).status(),
       ).toBe(409);
-      await confirm("حذف " + title);
+      // A newly saved item without attachments must move and restore on mobile.
+      await confirm(toTrash);
+      await expect(titles).toHaveText([title]);
+      await bin();
+      await expect(page.locator(".v-trash")).toContainText("يبقى");
+      await click("استعادة");
+      await expect(page.getByText("السلة فارغة")).toBeVisible();
+      await click("العودة إلى العناصر");
+      await expect(titles).toHaveText(["يبقى", title]);
+      await click(title);
+      await expect(page.getByPlaceholder("عنوان العنصر")).toHaveValue(title);
+      // Unsaved removals must not change the attachments on the stored item.
+      await confirm("حذف المرفق " + name);
+      await confirm(toTrash);
       await expect(btn(title)).toHaveCount(0);
       await bin();
       // Simulate inaccessible storage. Never follow the link or allow a read
@@ -982,7 +1037,9 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
       await expect(readFile(path(oldFile))).rejects.toMatchObject({
         code: "ENOENT",
       });
-      expect(await list()).toEqual([other]);
+      expect(await list()).toEqual([
+        { ...other, revision: other.revision + 2 },
+      ]);
       expect(
         (
           await page.request.post(api, {

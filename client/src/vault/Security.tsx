@@ -1,7 +1,6 @@
 import { useEffect, useState, useRef } from "react";
 import { z } from "zod";
 import {
-  Pencil,
   Trash2,
   RotateCcw,
   ArrowRight,
@@ -701,29 +700,13 @@ function Unlocked({
                           (!category || d.category === category),
                       )
                       .map((d) => (
-                        <div key={d.id} className="v-entry">
-                          <button
-                            aria-pressed={d.id === draft.id}
-                            onClick={() => select(d)}
-                          >
-                            {d.title}
-                          </button>
-                          <button
-                            title="تعديل"
-                            aria-label={"تعديل " + d.title}
-                            onClick={() => select(d)}
-                          >
-                            <Pencil />
-                          </button>
-                          <button
-                            title="نقل إلى السلة"
-                            className="v-remove"
-                            aria-label={"حذف " + d.title}
-                            onClick={() => move(d, "trash")}
-                          >
-                            <Trash2 />
-                          </button>
-                        </div>
+                        <button
+                          key={d.id}
+                          aria-pressed={d.id === draft.id}
+                          onClick={() => select(d)}
+                        >
+                          {d.title}
+                        </button>
                       ))}
                   </div>
                 </div>
@@ -868,6 +851,15 @@ function Unlocked({
                             : "")}
                     </small>
                   </div>
+                  {original && (
+                    <button
+                      type="button"
+                      className="v-trash-action v-remove"
+                      onClick={() => move(original, "trash")}
+                    >
+                      نقل إلى سلة المحذوفات
+                    </button>
+                  )}
                 </div>
               </>
             )}
