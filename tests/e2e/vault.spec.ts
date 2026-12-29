@@ -34,7 +34,9 @@ type Fixture = {
 async function withVault(
   page: Page,
   work: (f: Fixture) => Promise<void>,
-  seed?: (database: Fixture["isolated"], root: string) => Promise<void>,
+  seed?:
+    | "current"
+    | ((database: Fixture["isolated"], root: string) => Promise<void>),
 ) {
   test.setTimeout(120000);
   const isolated = await isolatedDatabase(
@@ -66,20 +68,24 @@ async function withVault(
     const origin = (access.origin = "http://127.0.0.1:" + addr.port),
       api = origin + "/api/vault";
     const plan = await readMigrations("database/migrations");
-    await migrateAtStartup(isolated.db, plan.slice(0, 11));
+    await migrateAtStartup(
+      isolated.db,
+      seed === "current" ? plan : plan.slice(0, 11),
+    );
     await page.clock.install();
     page.setDefaultTimeout(13000);
     await page.goto(origin + "/#settings");
     await page.locator("#password").fill(password);
     await page.locator("#password").press("Enter");
     await page.locator("nav").waitFor();
-    if (seed) {
+    if (typeof seed === "function") {
       await migrateAtStartup(isolated.db, plan.slice(0, 13));
       await seed(isolated, root);
     }
-    expect(await migrateAtStartup(isolated.db, plan)).toBe(
-      plan.length - (seed ? 13 : 11),
-    );
+    if (seed !== "current")
+      expect(await migrateAtStartup(isolated.db, plan)).toBe(
+        plan.length - (seed ? 13 : 11),
+      );
     await page.locator("nav a[href='#vault']").click();
     await work({ origin, api, password, root, isolated });
   } finally {
@@ -1155,5 +1161,107 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
           );
       });
     },
+  );
+});
+
+test("global search opens originals, keeps local terms offline and clears them on lock", async ({
+  page,
+  request,
+}) => {
+  await withVault(
+    page,
+    async ({ origin }) => {
+      const endpoint = origin + "/api/search";
+      const headers = { origin, "X-Oscar": "1" };
+      const data = { query: "test" };
+      expect((await request.post(endpoint, { headers, data })).status()).toBe(
+        401,
+      );
+      expect((await page.request.post(endpoint, { data })).status()).toBe(403);
+      expect(
+        (
+          await page.request.post(endpoint, {
+            headers,
+            data: { ...data, section: "security" },
+          })
+        ).status(),
+      ).toBe(400);
+      const button = (name: string) =>
+        page.getByRole("button", { name, exact: true });
+      await button("2024").click();
+      await page.locator(".v-months button").first().click();
+      const story = "مَشهد من إفران";
+      await page.getByLabel("قصة الشهر").fill(story);
+      await expect(page.locator(".v-meta [role=status]")).toHaveText(
+        "تم الحفظ",
+      );
+      await button("بنك أفكاري").click();
+      await page.keyboard.press("Control+k");
+      const box = page.getByLabel("كلمة البحث");
+      await expect(box).toBeFocused();
+      const result = page.locator(".find-result");
+      await page.getByLabel("قسم البحث").selectOption("moments");
+      await page.getByLabel("سنة البحث").fill("2024");
+      const response = page.waitForResponse(endpoint);
+      await box.fill("افران");
+      expect((await response).headers()["cache-control"]).toContain("no-store");
+      await expect(result).toContainText(story);
+      await result.click();
+      await expect(page.getByLabel("قصة الشهر")).toHaveValue(story);
+      await page.setViewportSize({ width: 360, height: 780 });
+      await button("خزنتي الخاصة").click();
+      const pass = randomUUID(),
+        title = randomUUID(),
+        secret = randomUUID();
+      await page.getByPlaceholder("كلمة مرور الخزنة").fill(pass);
+      await page.getByPlaceholder("تأكيد كلمة المرور").fill(pass);
+      await button("إنشاء مفتاح الاسترجاع").click();
+      await button("حفظت المفتاح · تفعيل الخزنة").click();
+      await page.getByPlaceholder("عنوان العنصر").fill(title);
+      await page.getByPlaceholder("القيمة").fill(secret);
+      await button("تشفير وحفظ").click();
+      await expect(page.locator(".v-detail [role=status]")).toHaveText(
+        "تم الحفظ",
+      );
+      const leaks: string[] = [];
+      page.on("request", (r) => {
+        if (
+          r.url() === endpoint ||
+          [title, secret].some(
+            (v) => r.url().includes(v) || r.postData()?.includes(v),
+          )
+        )
+          leaks.push(r.method());
+      });
+      await button("البحث الشامل").click();
+      await box.fill(secret);
+      await expect(page.locator(".find-list")).toHaveText("لا توجد نتائج.");
+      await box.fill(title);
+      await expect(result).toContainText(title);
+      await expect(result).not.toContainText(secret);
+      expect(
+        await page
+          .locator("dialog.finder")
+          .evaluate((d) => d.scrollWidth <= d.clientWidth),
+      ).toBe(true);
+      await button("عام دون الخزنة").click();
+      await expect(box).toHaveValue("");
+      await button("داخل الخزنة فقط").click();
+      await box.fill(title);
+      await result.click();
+      await expect(page.getByPlaceholder("عنوان العنصر")).toHaveValue(title);
+      await page.keyboard.press("Meta+k");
+      await box.fill(title);
+      await expect(result).toBeVisible();
+      await page.clock.fastForward(301000);
+      await expect(button("فتح الخزنة")).toBeVisible();
+      await expect(box).toHaveCount(0);
+      await expect(page.getByText(title)).toHaveCount(0);
+      await button("البحث الشامل").click();
+      await expect(box).toHaveValue("");
+      await expect(button("داخل الخزنة فقط")).toHaveCount(0);
+      expect(leaks).toEqual([]);
+    },
+    "current",
   );
 });

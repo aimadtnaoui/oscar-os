@@ -1,3 +1,4 @@
+import { useTarget } from "../search/navigation";
 import { useEffect, useState, useRef } from "react";
 import { BellRing } from "lucide-react";
 import {
@@ -10,6 +11,8 @@ import { message, notify } from "./api";
 import { Devices, type Run } from "./Devices";
 
 function Options() {
+  const target = useTarget();
+  const selected = target?.section === "reminders" ? target.id : undefined;
   const [data, set] = useState<Configuration>();
   const [draft, edit] = useState<Configuration["preferences"]>();
   const [reminder, choose] = useState<Reminder>();
@@ -19,10 +22,11 @@ function Options() {
   const [attempt, retry] = useState(0);
   useEffect(() => {
     let active = true;
-    void notify<Configuration>({ action: "settings" })
+    void notify<Configuration>({ action: "settings", selected })
       .then((d) => {
         if (active) {
           set(d);
+          if (selected) choose(d.reminders.find((r) => r.key === selected));
           edit(d.preferences);
           fail("");
         }
@@ -33,7 +37,7 @@ function Options() {
     return () => {
       active = false;
     };
-  }, [attempt]);
+  }, [attempt, selected]);
   if (!data || !draft)
     return error ? (
       <p role="alert">
@@ -276,6 +280,7 @@ function Options() {
                   dir="auto"
                   required
                   maxLength={120}
+                  autoFocus={reminder.key === selected}
                   value={reminder.title}
                   onChange={(e) =>
                     choose({ ...reminder, title: e.target.value })
@@ -325,10 +330,15 @@ function Options() {
 
 export function NotificationSettings() {
   const ref = useRef<HTMLDetailsElement>(null);
+  const hit = useTarget();
   const [open, show] = useState(false);
   useEffect(() => {
     function navigate() {
-      if (location.hash === "#settings/notifications" && ref.current) {
+      if (
+        (location.hash === "#settings/notifications" ||
+          (hit?.section === "reminders" && location.hash === "#settings")) &&
+        ref.current
+      ) {
         ref.current.open = true;
         ref.current.scrollIntoView({ block: "start" });
         history.replaceState(null, "", "#settings");
@@ -337,7 +347,7 @@ export function NotificationSettings() {
     navigate();
     window.addEventListener("hashchange", navigate);
     return () => window.removeEventListener("hashchange", navigate);
-  }, []);
+  }, [hit]);
   return (
     <details
       className="notice-settings"

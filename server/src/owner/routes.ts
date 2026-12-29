@@ -1,3 +1,6 @@
+import { searchInput } from "../../../shared/search.js";
+import { search } from "../search/registry.js";
+import type { RowDataPacket } from "mysql2/promise";
 import { command } from "../../../shared/notifications.js";
 import { act, authorized } from "../notifications/actions.js";
 import { tick } from "../notifications/tick.js";
@@ -118,6 +121,7 @@ export function ownerRoutes(access?: OwnerAccess) {
       "/annual",
       "/evolution",
       "/notifications",
+      "/search",
     ],
     (req, res, next) => {
       if (req.method === "GET" || req.method === "HEAD") return next();
@@ -156,6 +160,25 @@ export function ownerRoutes(access?: OwnerAccess) {
     } finally {
       busy = false;
     }
+  });
+
+  routes.post("/search", async (req, res) => {
+    const key = token(req);
+    if (!access || !key) return reject(res, 401, "AUTH_REQUIRED");
+    const parsed = searchInput.safeParse(req.body);
+    if (!parsed.success) return invalid(res);
+    const hits = await access.database.withSession((db, c) =>
+      db.transaction(async () => {
+        const [sessions] = await c.execute<RowDataPacket[]>(
+          "SELECT 1 FROM owner_sessions WHERE token_hash=? AND expires_ms>?",
+          [key, Date.now()],
+        );
+        if (!sessions.length) return null;
+        return search(c, parsed.data, () => res.destroyed);
+      }),
+    );
+    if (!hits) return reject(res, 401, "AUTH_REQUIRED");
+    res.json(hits);
   });
 
   routes.post("/notifications", async (req, res) => {

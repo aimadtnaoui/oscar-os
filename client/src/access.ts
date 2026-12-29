@@ -7,10 +7,16 @@ import {
   type Workspace,
 } from "../../shared/workspace";
 
-export async function request(path: string, body?: unknown) {
+export async function request(
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+) {
   return fetch("/api/" + path, {
     cache: "no-store",
-    signal: AbortSignal.timeout(12000),
+    signal: signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(12000)])
+      : AbortSignal.timeout(12000),
     ...(body === undefined
       ? {}
       : {
@@ -132,6 +138,7 @@ export function useAccess() {
       if (path === "logout") void stopLocalPush();
       if (path === "years" || path === "settings") setSaved(true);
       channel.current?.postMessage(path === "logout" ? "logout" : "refresh");
+      return true;
     } catch {
       setError(
         path === "login"
