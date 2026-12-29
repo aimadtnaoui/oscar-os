@@ -201,3 +201,38 @@ export async function deliver(
     await file.close();
   }
 }
+
+// Only run after the database has committed the loss of the reference.
+// A retry after unlink but before journal acknowledgement is harmless.
+export async function removeSealed(
+  root: string | undefined,
+  row: RowDataPacket,
+) {
+  const id = uuid.parse(row.file_id);
+  requireVault(
+    row.media === "sealed" && row.relative_path === "vault-v1/" + id,
+    503,
+  );
+  const dir = await directory(root, false);
+  const path = join(dir, id);
+  try {
+    const s = await lstat(path);
+    requireVault(
+      s.isFile() &&
+        s.nlink === 1 &&
+        s.uid === process.getuid?.() &&
+        (s.mode & 0o777) === 0o600 &&
+        s.size === Number(row.byte_count),
+      503,
+    );
+    await unlink(path);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+  const folder = await open(dir, "r");
+  try {
+    await folder.sync();
+  } finally {
+    await folder.close();
+  }
+}

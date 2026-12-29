@@ -1,0 +1,92 @@
+import type { PoolConnection, RowDataPacket } from "mysql2/promise";
+import type { SecretLinks } from "../../../shared/vault.js";
+import { requireVault, removeSealed } from "./files.js";
+
+// File names and field data stay in the authenticated client ciphertext.
+// Only opaque IDs are needed to bind uploads and prevent cross-item removal.
+export async function reconcile(
+  c: PoolConnection,
+  id: string,
+  revision: number,
+  { before, after, discard }: SecretLinks,
+) {
+  const previous = new Set(before),
+    keep = new Set(after);
+  requireVault(revision > 0 || !before.length);
+  requireVault(discard.every((f) => !previous.has(f) && !keep.has(f)));
+  const [linked] = await c.execute<RowDataPacket[]>(
+    "SELECT file_id FROM vault_sealed_links WHERE item_id=? AND phase='linked' FOR UPDATE",
+    [id],
+  );
+  requireVault(
+    linked.every((row) => previous.has(row.file_id)),
+    409,
+  );
+  const ids = [...new Set([...before, ...after, ...discard])];
+  if (!ids.length) return;
+  const [rows] = await c.execute<RowDataPacket[]>(
+    `SELECT f.file_id,l.item_id,l.phase
+ FROM vault_files f LEFT JOIN vault_sealed_links l ON l.file_id=f.file_id
+ WHERE f.media='sealed' AND f.file_id IN (${ids.map(() => "?").join(",")}) FOR UPDATE`,
+    ids,
+  );
+  requireVault(rows.length === ids.length, 422);
+  for (const row of rows) {
+    const file = row.file_id;
+    if (!row.phase) {
+      // Older envelopes predate server-side associations. Only the unlocked
+      // client has their original UUIDs. Bind once on the first edit or trash.
+      requireVault(previous.has(file) && !linked.length, 409);
+      await c.execute(
+        "INSERT INTO vault_sealed_links(file_id,item_id,phase) VALUES(?,?,?)",
+        [file, id, keep.has(file) ? "linked" : "removing"],
+      );
+      continue;
+    }
+    requireVault(
+      row.item_id === id &&
+        row.phase === (previous.has(file) ? "linked" : "staged"),
+      409,
+    );
+    if (row.phase === "linked" && keep.has(file)) continue;
+    await c.execute("UPDATE vault_sealed_links SET phase=? WHERE file_id=?", [
+      keep.has(file) ? "linked" : "removing",
+      file,
+    ]);
+  }
+}
+
+type Read = <T>(work: (c: PoolConnection) => Promise<T>) => Promise<T>;
+// Pending files are already inaccessible. Never unlink on an unconfirmed
+// transaction. Retry interrupted cleanup on subsequent SECURITY writes.
+export async function cleanRemoved(read: Read, root?: string) {
+  try {
+    const rows = await read(
+      async (c) =>
+        (
+          await c.execute<RowDataPacket[]>(
+            "SELECT f.* FROM vault_sealed_links l JOIN vault_files f ON l.file_id=f.file_id WHERE l.phase='removing' LIMIT 1025",
+          )
+        )[0],
+    );
+    const removed: string[] = [];
+    for (const row of rows.slice(0, 1024)) {
+      try {
+        await removeSealed(root, row);
+        removed.push(row.file_id);
+      } catch {
+        /* Keep the pending marker. */
+      }
+    }
+    if (removed.length)
+      await read((c) =>
+        c.execute(
+          `UPDATE vault_sealed_links SET phase='purged' WHERE phase='removing' AND file_id IN (${removed.map(() => "?").join(",")})`,
+          removed,
+        ),
+      );
+    return removed.length !== rows.length;
+  } catch {
+    return true;
+  }
+}

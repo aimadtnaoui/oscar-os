@@ -43,6 +43,7 @@ export const putFile = async (
   id: string = crypto.randomUUID(),
   signal?: AbortSignal,
   authorization?: string,
+  owner?: string,
 ) => {
   if (body.size > maxFile || !body.size)
     throw new Problem("يجب أن يكون حجم الملف بين بايت واحد و50 MB.");
@@ -53,6 +54,7 @@ export const putFile = async (
     headers: {
       "Content-Type": "application/octet-stream",
       "X-Oscar": "1",
+      ...(owner ? { "X-Oscar-Item": owner } : {}),
       ...(authorization ? { Authorization: authorization } : {}),
     },
   });
