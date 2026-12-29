@@ -798,13 +798,11 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
       const upload = page.waitForRequest((r) =>
         r.url().startsWith(api + "/files/sealed/"),
       );
-      await page
-        .locator(".v-security input[type=file]")
-        .setInputFiles({
-          name: "tmp.bin",
-          mimeType: "application/octet-stream",
-          buffer: bytes,
-        });
+      await page.locator(".v-security input[type=file]").setInputFiles({
+        name: "tmp.bin",
+        mimeType: "application/octet-stream",
+        buffer: bytes,
+      });
       const extra = (await upload).url().split("/").pop()!;
       await btn("tmp.bin").waitFor();
       await save();
