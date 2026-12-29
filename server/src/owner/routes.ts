@@ -1,5 +1,7 @@
 import { vaultRoutes } from "../vault/routes.js";
 import { storageProbe } from "../storage-probe.js";
+import { evolutionInput } from "../../../shared/evolution.js";
+import { evolution } from "../evolution/store.js";
 import { annual, privatePhoto } from "../annual/store.js";
 import { input, Rule } from "../../../shared/annual/model.js";
 import { disciplineRequest } from "../../../shared/discipline.js";
@@ -81,7 +83,15 @@ export function ownerRoutes(access?: OwnerAccess) {
   const invalid = (res: Response) => reject(res, 400, "INVALID_REQUEST");
   let busy = false;
   routes.use(
-    ["/login", "/logout", "/settings", "/years", "/discipline", "/annual"],
+    [
+      "/login",
+      "/logout",
+      "/settings",
+      "/years",
+      "/discipline",
+      "/annual",
+      "/evolution",
+    ],
     (req, res, next) => {
       if (req.method === "GET" || req.method === "HEAD") return next();
       if (!access) return unavailable(res);
@@ -151,6 +161,17 @@ export function ownerRoutes(access?: OwnerAccess) {
         result === "AUTH_REQUIRED" ? 401 : result === "INVALID" ? 400 : 409,
         result,
       );
+    res.json(result);
+  });
+
+  routes.post("/evolution", async (req, res) => {
+    const key = token(req);
+    if (!key || !access) return reject(res, 401, "AUTH_REQUIRED");
+    const parsed = evolutionInput.safeParse(req.body);
+    if (!parsed.success) return invalid(res);
+    const result = await evolution(access, key, parsed.data);
+    if (typeof result === "string")
+      return reject(res, result === "auth" ? 401 : 409, result);
     res.json(result);
   });
 

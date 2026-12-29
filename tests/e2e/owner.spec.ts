@@ -75,8 +75,8 @@ test("signs in the owner, persists settings on another device and preserves past
       for (const width of [320, 390, 800, 1024, 1440]) {
         await mobile.setViewportSize({ width, height: 760 });
         const links = mobile.getByRole("navigation").getByRole("link");
-        await expect(links).toHaveCount(6);
-        await expect(mobile.locator('nav a[href="#evolution"]')).toHaveCount(0);
+        await expect(links).toHaveCount(7);
+        await expect(mobile.locator('nav a[href="#evolution"]')).toHaveCount(1);
         for (const link of await links.all()) {
           await link.click();
           await expect(mobile.locator("h1")).toHaveText(

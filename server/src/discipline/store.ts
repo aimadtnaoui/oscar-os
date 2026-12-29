@@ -26,7 +26,11 @@ const initial = [
   "App Block",
 ];
 
-async function load(db: MySql2Database, year: number) {
+export async function loadHabits(
+  db: MySql2Database,
+  year: number,
+  through = year,
+) {
   const list = new Map<number, Habit>();
   const rows = await db
     .select({ id: habits.id, start: habits.start, last: habits.last })
@@ -49,7 +53,7 @@ async function load(db: MySql2Database, year: number) {
         between(
           days.day,
           shift(year + "-01-01", -6),
-          shift(year + "-12-31", 6),
+          shift(through + "-12-31", 6),
         ),
       ),
     )
@@ -170,16 +174,16 @@ export function discipline(
       const now = clock();
       const today = localDay(now);
       const previous = await revision(tx);
-      let list = await load(tx, year);
+      let list = await loadHabits(tx, year);
       if ("change" in input) {
         if (input.revision !== previous || input.today !== today)
           return "STALE" as const;
         const failure = await apply(tx, list, year, today, input.change);
         if (failure) return failure;
-        list = await load(tx, year);
+        list = await loadHabits(tx, year);
       } else if (!previous && !list.length) {
         for (const name of initial) await add(tx, today, name, everyDay);
-        list = await load(tx, year);
+        list = await loadHabits(tx, year);
       }
       if (!list.length) throw new Error("Missing habits");
       return snapshot.parse({
