@@ -141,8 +141,19 @@ export const documentSchema = z
   );
 export type Doc = z.infer<typeof documentSchema>;
 export type Of<K extends Doc["kind"]> = Extract<Doc, { kind: K }>;
+const fileIds = z
+  .array(uuid)
+  .max(1024)
+  .refine((ids) => new Set(ids).size === ids.length);
+export const secretLinks = z.strictObject({
+  before: fileIds,
+  after: fileIds,
+  discard: fileIds,
+});
+export type SecretLinks = z.infer<typeof secretLinks>;
 export const saveInput = z.strictObject({
   doc: documentSchema,
+  links: secretLinks.optional(),
   revision: z.int().nonnegative(),
   request: uuid,
 });
@@ -191,3 +202,13 @@ export const mediaSchema = z.enum([
   "sealed",
 ]);
 export type Media = z.infer<typeof mediaSchema>;
+
+export const secretAction = z.enum(["trash", "restore", "purge"]);
+export type SecretAction = z.infer<typeof secretAction>;
+export const moveInput = z.strictObject({
+  action: secretAction,
+  id: uuid,
+  revision: z.int().positive(),
+  request: uuid,
+  files: fileIds,
+});

@@ -184,7 +184,7 @@ export async function configure(
   if (!keys) {
     requireVault(action === "create", 409);
     const [rows] = await c.execute<RowDataPacket[]>(
-      "SELECT 1 FROM vault_records WHERE section_name='security' LIMIT 1",
+      "SELECT 1 FROM vault_records WHERE section_name IN ('security','security_bin') LIMIT 1",
     );
     requireVault(!rows.length, 503);
     await describe(c, null, true);

@@ -1,9 +1,18 @@
 import { test, expect, type Page } from "@playwright/test";
 import { argon2id } from "hash-wasm";
-import { encryptItem, setup } from "../../client/src/vault/crypto";
-import { randomBytes, randomInt, randomUUID } from "node:crypto";
+import { encryptItem, protect, setup } from "../../client/src/vault/crypto";
+import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, rm, readFile, symlink, unlink } from "node:fs/promises";
+import {
+  mkdir,
+  writeFile,
+  mkdtemp,
+  rm,
+  readFile,
+  rename,
+  symlink,
+  unlink,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../../server/src/app";
@@ -25,7 +34,7 @@ type Fixture = {
 async function withVault(
   page: Page,
   work: (f: Fixture) => Promise<void>,
-  seed?: (database: Fixture["isolated"]) => Promise<void>,
+  seed?: (database: Fixture["isolated"], root: string) => Promise<void>,
 ) {
   test.setTimeout(120000);
   const isolated = await isolatedDatabase(
@@ -66,7 +75,7 @@ async function withVault(
     await page.locator("nav").waitFor();
     if (seed) {
       await migrateAtStartup(isolated.db, plan.slice(0, 13));
-      await seed(isolated);
+      await seed(isolated, root);
     }
     expect(await migrateAtStartup(isolated.db, plan)).toBe(
       plan.length - (seed ? 13 : 11),
@@ -451,18 +460,8 @@ test("vault safeguards: damaged entries, old devices, sealed files and UTF-8 aut
   });
 });
 
-test("independent recovery upgrades v2 without rewriting secrets and locks across sessions", async ({
-  page,
-  browser,
-}) => {
-  const pass = randomUUID(),
-    title = randomUUID();
-  const digits = String(randomInt(1e9, 1e10)),
-    word = randomUUID(),
-    arabic = "اختبار " + randomUUID();
-  const month = String(randomInt(1, 13)).padStart(2, "0"),
-    year = String(randomInt(1900, 2026));
-  const legacy = await setup(pass, async (password, salt) => {
+function legacyVault(pass: string) {
+  return setup(pass, async (password, salt) => {
     const bytes = await argon2id({
       password,
       salt,
@@ -480,6 +479,19 @@ test("independent recovery upgrades v2 without rewriting secrets and locks acros
       ["encrypt", "decrypt"],
     );
   });
+}
+test("independent recovery upgrades v2 without rewriting secrets and locks across sessions", async ({
+  page,
+  browser,
+}) => {
+  const pass = randomUUID(),
+    title = randomUUID();
+  const digits = String(randomInt(1e9, 1e10)),
+    word = randomUUID(),
+    arabic = "اختبار " + randomUUID();
+  const month = String(randomInt(1, 13)).padStart(2, "0"),
+    year = String(randomInt(1900, 2026));
+  const legacy = await legacyVault(pass);
   const item = await encryptItem(legacy.master, randomUUID(), {
     title,
     folder: "",
@@ -694,6 +706,328 @@ test("independent recovery upgrades v2 without rewriting secrets and locks acros
             [name, randomUUID(), JSON.stringify(doc)],
           );
         }
+      });
+    },
+  );
+});
+
+test("encrypted trash preserves edits and legacy files, rejects stale writes and purges only confirmed items", async ({
+  page,
+}) => {
+  const pass = randomUUID(),
+    legacy = await legacyVault(pass),
+    id = randomUUID(),
+    oldFile = randomUUID();
+  const title = randomUUID(),
+    label = randomUUID(),
+    value = randomUUID(),
+    name = randomUUID(),
+    bytes = Buffer.from(randomUUID());
+  const file = await protect(
+    legacy.master,
+    id,
+    oldFile,
+    new Blob([bytes]),
+    new AbortController().signal,
+  );
+  const sealed = Buffer.from(await file.arrayBuffer());
+  const previous = await encryptItem(legacy.master, id, {
+    title: "عنصر",
+    folder: "",
+    category: "",
+    fields: [{ label: "", value: "" }],
+    files: [{ id: oldFile, name, size: bytes.length }],
+  });
+  await withVault(
+    page,
+    async ({ root, api, origin, isolated }) => {
+      const btn = (name: string) =>
+        page.getByRole("button", { name, exact: true });
+      const click = (name: string) => btn(name).click();
+      const fill = (label: string, text: string) =>
+        page.getByPlaceholder(label, { exact: true }).fill(text);
+      const confirm = async (name: string, accept = true) => {
+        page.once("dialog", (d) => (accept ? d.accept() : d.dismiss()));
+        await click(name);
+      };
+      const unlock = async () => {
+        await click("خزنتي الخاصة");
+        await fill("كلمة مرور الخزنة", pass);
+        const first = page.waitForRequest((r) =>
+          r.url().startsWith(api + "/security?"),
+        );
+        await click("فتح الخزنة");
+        return (await (await first).headerValue("authorization"))!;
+      };
+      const save = async () => {
+        await click("تشفير وحفظ");
+        await expect(page.locator(".v-detail [role=status]")).toHaveText(
+          "تم الحفظ",
+        );
+      };
+      const bin = () =>
+        page.getByRole("button", { name: /سلة المحذوفات/ }).click();
+      const path = (file: string) => join(root, "vault-v1", file);
+      const sent: string[] = [];
+      page.on("request", (r) => {
+        if (r.method() === "POST") sent.push(r.postData() ?? "");
+      });
+      const headers = {
+        Origin: origin,
+        "X-Oscar": "1",
+        Authorization: await unlock(),
+      };
+      const itemAction = (action: string, revision: number) => ({
+        id,
+        action,
+        revision,
+        files: [],
+        request: randomUUID(),
+      });
+      const actionUrl = api + "/security/items";
+      const send = (data: unknown) =>
+        page.request.post(actionUrl, { headers, data });
+      // A failed save must be retryable. Age only the disposable fixture,
+      // including a pre-0015 sealed file that still has no server-side link.
+      const cleanup = () =>
+        page.request.post(api + "/security/cleanup", { headers });
+      const uploadSample = (fileId: string, body: Buffer) =>
+        page.request.put(api + "/files/sealed/" + fileId, {
+          headers: {
+            ...headers,
+            "X-Oscar-Item": id,
+            "Content-Type": "application/octet-stream",
+          },
+          data: body,
+        });
+      const failed = randomUUID(),
+        orphan = randomUUID();
+      expect(
+        (await uploadSample(failed, Buffer.from("invalid"))).status(),
+      ).toBe(422);
+      await expect(readFile(path(failed))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      expect((await uploadSample(orphan, sealed)).status()).toBe(201);
+      expect(
+        (
+          await page.request.post(api, {
+            headers,
+            data: {
+              doc: previous,
+              request: randomUUID(),
+              revision: 0,
+              links: { before: [], after: [orphan], discard: [] },
+            },
+          })
+        ).status(),
+      ).toBe(409);
+      expect((await cleanup()).ok()).toBe(true);
+      expect((await readFile(path(orphan))).equals(sealed)).toBe(true);
+      const age = (fileId: string) =>
+        isolated.db.withSession(async (_, c) => {
+          await c.execute(
+            "UPDATE vault_files SET created_at=UTC_TIMESTAMP(6)-INTERVAL 2 DAY WHERE file_id=?",
+            [fileId],
+          );
+        });
+      await age(orphan);
+      await age(oldFile);
+      expect(
+        (
+          await page.request.post(api + "/security/cleanup", {
+            headers: { Origin: origin, "X-Oscar": "1" },
+          })
+        ).status(),
+      ).toBe(412);
+      expect((await readFile(path(orphan))).equals(sealed)).toBe(true);
+      expect((await cleanup()).ok()).toBe(true);
+      await expect(readFile(path(orphan))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      expect((await readFile(path(oldFile))).equals(sealed)).toBe(true);
+      await click("تعديل عنصر");
+      await fill("عنوان العنصر", title);
+      await fill("مجلد", "أ");
+      await fill("تصنيف", "ب");
+      await fill("اسم الحقل", label);
+      await fill("القيمة", value);
+      await click("حقل");
+      await page.getByPlaceholder("القيمة").last().fill(randomUUID());
+      await click("حذف الحقل 2");
+      const upload = page.waitForRequest((r) =>
+        r.url().startsWith(api + "/files/sealed/"),
+      );
+      await page.locator(".v-security input[type=file]").setInputFiles({
+        name: "tmp.bin",
+        mimeType: "application/octet-stream",
+        buffer: bytes,
+      });
+      const extra = (await upload).url().split("/").pop()!;
+      await btn("tmp.bin").waitFor();
+      await save();
+      await age(extra);
+      expect((await cleanup()).ok()).toBe(true);
+      await confirm("حذف المرفق tmp.bin");
+      expect((await readFile(path(extra))).length).toBeGreaterThan(
+        bytes.length,
+      );
+      await save();
+      await expect(readFile(path(extra))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      expect(
+        (await page.request.get(api + "/files/" + extra, { headers })).status(),
+      ).toBe(404);
+      expect((await send(itemAction("purge", 3))).status()).toBe(409);
+      const rejected = await page.request.post(actionUrl, {
+        headers: { Origin: origin, "X-Oscar": "1" },
+        data: itemAction("trash", 3),
+      });
+      expect(rejected.status()).toBe(412);
+      await confirm("حذف " + title, false);
+      await expect(btn(title)).toBeVisible();
+      const moving = page.waitForRequest(actionUrl);
+      await confirm("حذف " + title);
+      await expect(btn(title)).toHaveCount(0);
+      expect((await send((await moving).postDataJSON())).ok()).toBe(true);
+      const list = async () =>
+        (await (await page.request.get(api + "/security", { headers })).json())
+          .rows;
+      const [deleted] = await list();
+      expect(deleted.trashed).toBe(true);
+      expect(
+        (
+          await page.request.post(api, {
+            headers,
+            data: {
+              doc: deleted.doc,
+              request: randomUUID(),
+              revision: deleted.revision,
+              links: { before: [oldFile], after: [], discard: [] },
+            },
+          })
+        ).status(),
+      ).toBe(409);
+      for (const secret of [name, title, label, value])
+        expect((sent.join("") + JSON.stringify(deleted)).includes(secret)).toBe(
+          false,
+        );
+      expect((await readFile(path(oldFile))).equals(sealed)).toBe(true);
+      await page.setViewportSize({ width: 375, height: 810 });
+      await page.reload();
+      await unlock();
+      await bin();
+      await expect(page.locator(".v-trash")).toContainText(title);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBe(375);
+      await confirm("حذف نهائي", false);
+      await click("استعادة");
+      await expect(page.getByText("السلة فارغة")).toBeVisible();
+      expect((await send(itemAction("purge", deleted.revision))).status()).toBe(
+        409,
+      );
+      await click("العودة إلى العناصر");
+      await expect(page.getByPlaceholder("مجلد")).toHaveValue("أ");
+      await expect(page.getByPlaceholder("تصنيف")).toHaveValue("ب");
+      await expect(page.getByPlaceholder("اسم الحقل")).toHaveValue(label);
+      await expect(page.getByPlaceholder("القيمة")).toHaveValue(value);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBe(375);
+      const take = page.waitForEvent("download");
+      await click(name);
+      expect((await readFile(await (await take).path())).equals(bytes)).toBe(
+        true,
+      );
+      await click("عنصر جديد");
+      await fill("عنوان العنصر", "يبقى");
+      await save();
+      const other = (await list()).find(
+        (row: Stored) => row.doc.kind === "secret" && row.doc.id !== id,
+      );
+      expect(
+        (
+          await send({
+            ...itemAction("trash", other.revision),
+            id: other.doc.id,
+            files: [oldFile],
+          })
+        ).status(),
+      ).toBe(409);
+      await confirm("حذف " + title);
+      await expect(btn(title)).toHaveCount(0);
+      await bin();
+      // Simulate inaccessible storage. Never follow the link or allow a read
+      // once the purge commits. The next verified unlock retries the journal.
+      const held = join(root, "held");
+      await rename(path(oldFile), held);
+      await symlink(held, path(oldFile));
+      await confirm("حذف نهائي");
+      await expect(page.getByText("السلة فارغة")).toBeVisible();
+      await expect(page.locator(".v-outcome")).toContainText("حُجب الوصول");
+      expect(
+        (
+          await page.request.get(api + "/files/" + oldFile, { headers })
+        ).status(),
+      ).toBe(404);
+      expect((await readFile(held)).equals(sealed)).toBe(true);
+      await unlink(path(oldFile));
+      await rename(held, path(oldFile));
+      await page.reload();
+      const sweep = page.waitForResponse(api + "/security/cleanup");
+      await unlock();
+      expect((await (await sweep).json()).cleanupPending).toBe(false);
+      await expect(readFile(path(oldFile))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      expect(await list()).toEqual([other]);
+      expect(
+        (
+          await page.request.post(api, {
+            headers,
+            data: {
+              revision: 0,
+              request: randomUUID(),
+              doc: previous,
+              links: { before: [], after: [], discard: [] },
+            },
+          })
+        ).status(),
+      ).toBe(409);
+      const empty = await isolated.db.withSession(
+        async (_, c) =>
+          (
+            await c.execute(
+              "SELECT 1 FROM vault_records WHERE record_key=? AND payload='{}'",
+              ["secret-" + id],
+            )
+          )[0],
+      );
+      expect(empty).toHaveLength(1);
+    },
+    async ({ db }, root) => {
+      await mkdir(join(root, "vault-v1"), { mode: 0o700 });
+      await writeFile(join(root, "vault-v1", oldFile), sealed, { mode: 0o600 });
+      await db.withSession(async (_, c) => {
+        await c.execute(
+          "INSERT INTO vault_files(file_id,relative_path,media,byte_count,digest) VALUES(?,?,'sealed',?,?)",
+          [
+            oldFile,
+            "vault-v1/" + oldFile,
+            sealed.length,
+            createHash("sha256").update(sealed).digest("hex"),
+          ],
+        );
+        for (const [key, doc] of [
+          ["keys", legacy.keys],
+          ["secret-" + id, previous],
+        ] as const)
+          await c.execute(
+            "INSERT INTO vault_records(record_key,section_name,revision,request_key,payload) VALUES(?,'security',1,?,?)",
+            [key, randomUUID(), JSON.stringify(doc)],
+          );
       });
     },
   );

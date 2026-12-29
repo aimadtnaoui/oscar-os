@@ -1,6 +1,10 @@
 import { useEffect, useState, useRef } from "react";
 import { z } from "zod";
 import {
+  Pencil,
+  Trash2,
+  RotateCcw,
+  ArrowRight,
   Eye,
   EyeOff,
   Settings2,
@@ -14,6 +18,8 @@ import {
   documentSchema,
   type Of,
   type Stored,
+  type SecretAction,
+  type SecretLinks,
 } from "../../../shared/vault";
 import { api, putFile, message, Problem, type Shelf } from "./shelf";
 import { encryptItem, decryptItem, protect, reveal, fits } from "./crypto";
@@ -30,11 +36,20 @@ const schema = z.strictObject({
     z.strictObject({ id: uuid, name: z.string(), size: z.int().positive() }),
   ),
 });
-type Item = z.infer<typeof schema> & { id: string; revision: number };
+type Item = z.infer<typeof schema> & {
+  id: string;
+  revision: number;
+  trashed: boolean;
+};
+const fileIds = (item?: Item) => item?.files.map((f) => f.id) ?? [];
+const cleanupWarning =
+  "حُفظ التغيير وحُجب الوصول. سيُعاد حذف الملفات المتبقية عند الحفظ التالي.";
+
 function blank(): Item {
   return {
     id: crypto.randomUUID(),
     revision: 0,
+    trashed: false,
     title: "",
     folder: "",
     category: "",
@@ -47,8 +62,9 @@ async function saveEnvelope(
   doc: Of<"secret">,
   revision: number,
   signal: AbortSignal,
-  authorization?: string,
-): Promise<number> {
+  authorization: string,
+  links: SecretLinks,
+) {
   if (!documentSchema.safeParse(doc).success)
     throw new Problem("تجاوز العنصر حد الحفظ المشفّر. قلّل طول الحقول.");
   const result = await api("", {
@@ -57,12 +73,17 @@ async function saveEnvelope(
     headers: {
       "Content-Type": "application/json",
       "X-Oscar": "1",
-      ...(authorization ? { Authorization: authorization } : {}),
+      Authorization: authorization,
     },
-    body: JSON.stringify({ doc, request: crypto.randomUUID(), revision }),
+    body: JSON.stringify({
+      doc,
+      links,
+      request: crypto.randomUUID(),
+      revision,
+    }),
   });
-  const row: Stored = await result.json();
-  return row.revision;
+  const row: Stored & { cleanupPending: boolean } = await result.json();
+  return row;
 }
 async function verify(authorization: string, signal: AbortSignal) {
   await api("/security/status", {
@@ -78,21 +99,25 @@ async function readItems(
     damaged: string[] = [];
   let next: string | null = "";
   do {
-    const page: { rows: Stored[]; damaged: string[]; next: string | null } =
-      await (
-        await api("/security?after=" + next, {
-          headers: { Authorization: authorization },
-          signal,
-        })
-      ).json();
+    const page: {
+      rows: (Stored & { trashed: boolean })[];
+      damaged: string[];
+      next: string | null;
+    } = await (
+      await api("/security?after=" + next, {
+        headers: { Authorization: authorization },
+        signal,
+      })
+    ).json();
     damaged.push(...page.damaged);
-    for (const { doc, revision } of page.rows) {
+    for (const { doc, revision, trashed } of page.rows) {
       signal.throwIfAborted();
       if (doc.kind !== "secret") throw Error();
       try {
         items.push({
           ...schema.parse(await decryptItem(master, doc)),
           id: doc.id,
+          trashed,
           revision,
         });
       } catch {
@@ -186,6 +211,19 @@ function Session({ s, lock }: { s: Shelf; lock: () => void }) {
     set(result.items);
     mark(result.damaged);
     open(auth);
+    // Retry interrupted cleanup after a verified unlock, without blocking access.
+    void api("/security/cleanup", {
+      signal,
+      method: "POST",
+      headers: { "X-Oscar": "1", Authorization: auth.authorization },
+    })
+      .then((res) => res.json())
+      .then(({ freed }) => {
+        if (freed && !signal.aborted) void s.meter();
+      })
+      .catch(() => {
+        /* Pending work persists until the next unlock. */
+      });
   }
   function renew(auth: Access) {
     const controller = info!.controller;
@@ -297,7 +335,13 @@ function Unlocked({
       document.removeEventListener("visibilitychange", resume);
     };
   }, [authorization, lifetime]);
-  const [draft, edit] = useState<Item>(() => entries[0] ?? blank());
+  const active = entries.filter((x) => !x.trashed),
+    trash = entries.filter((x) => x.trashed);
+  const [bin, showBin] = useState(false),
+    [notice, notify] = useState("");
+  const [discard, drop] = useState<string[]>([]);
+  const title = useRef<HTMLInputElement>(null);
+  const [draft, edit] = useState<Item>(() => active[0] ?? blank());
   const [folder, filter] = useState(""),
     [category, choose] = useState("");
   const [shown, toggle] = useState(-1),
@@ -305,9 +349,12 @@ function Unlocked({
     [error, fail] = useState(""),
     [saved, done] = useState(false);
   const file = useRef<HTMLInputElement>(null);
+  const original = active.find((t) => t.id === draft.id);
   const changed =
-    entries.find((t) => t.id === draft.id) !== draft &&
+    original !== draft &&
     Boolean(
+      original ||
+      discard.length ||
       draft.title ||
       draft.folder ||
       draft.category ||
@@ -338,8 +385,15 @@ function Unlocked({
     };
   }, [changed, busy]);
   function select(d: Item) {
+    if (d.id === draft.id) {
+      title.current?.focus();
+      return;
+    }
     if (changed && !confirm("تجاهل التعديلات غير المحفوظة؟")) return;
     edit(d);
+    notify("");
+    drop([]);
+    requestAnimationFrame(() => title.current?.focus());
     done(false);
     toggle(-1);
     fail("");
@@ -351,6 +405,7 @@ function Unlocked({
     if (busy) return;
     const signal = lifetime.signal;
     work(name);
+    notify("");
     fail("");
     done(false);
     try {
@@ -367,16 +422,113 @@ function Unlocked({
     }
   }
   async function save(signal: AbortSignal) {
-    const { id, revision, ...content } = draft;
-    const envelope = await encryptItem(master, id, content);
+    const { id, revision, title, folder, category, fields, files } = draft;
+    const envelope = await encryptItem(master, id, {
+      title,
+      folder,
+      category,
+      fields,
+      files,
+    });
     signal.throwIfAborted();
-    const next = await saveEnvelope(envelope, revision, signal, authorization);
+    const row = await saveEnvelope(envelope, revision, signal, authorization, {
+      before: fileIds(original),
+      after: fileIds(draft),
+      discard,
+    });
     signal.throwIfAborted();
-    const savedDraft = { ...draft, revision: next };
+    const savedDraft = { ...draft, revision: row.revision };
     edit(savedDraft);
     set([savedDraft, ...entries.filter((x) => x.id !== id)]);
+    if (folder !== original?.folder) filter("");
+    if (category !== original?.category) choose("");
+    if (row.cleanupPending) notify(cleanupWarning);
+    if (
+      discard.length ||
+      original?.files.some((x) => !files.some((f) => f.id === x.id))
+    )
+      void s.meter();
+    drop([]);
     done(true);
     toggle(-1);
+  }
+  function move(item: Item, action: SecretAction) {
+    const current = item.id === draft.id;
+    if (
+      action === "trash" &&
+      !confirm(
+        "نقل «" +
+          item.title +
+          "» ومرفقاته إلى سلة المحذوفات؟" +
+          (current && changed ? " ستُفقد التعديلات غير المحفوظة." : ""),
+      )
+    )
+      return;
+    if (
+      action === "purge" &&
+      !confirm(
+        "حذف «" +
+          item.title +
+          "» وجميع مرفقاته نهائيًا؟ لا يمكن التراجع عن هذا الإجراء.",
+      )
+    )
+      return;
+    void task("جارٍ تحديث الخزنة…", async (signal) => {
+      const response = await api("/security/items", {
+        method: "POST",
+        signal,
+        headers: {
+          "X-Oscar": "1",
+          "Content-Type": "application/json",
+          Authorization: authorization,
+        },
+        body: JSON.stringify({
+          action,
+          id: item.id,
+          revision: item.revision,
+          request: crypto.randomUUID(),
+          files: action === "trash" ? fileIds(item) : [],
+        }),
+      });
+      const { revision, cleanupPending } = await response.json();
+      signal.throwIfAborted();
+      const others = entries.filter((x) => x.id !== item.id);
+      const updated = { ...item, revision, trashed: action === "trash" };
+      set(action === "purge" ? others : [updated, ...others]);
+      if (current || (action === "restore" && !changed)) {
+        edit(
+          action === "restore"
+            ? updated
+            : (others.find((x) => !x.trashed) ?? blank()),
+        );
+        drop([]);
+        toggle(-1);
+        filter("");
+        choose("");
+      }
+      if (action === "purge") void s.meter();
+      notify(
+        cleanupPending
+          ? cleanupWarning
+          : {
+              trash: "نُقل العنصر إلى سلة المحذوفات.",
+              restore: "تمت استعادة العنصر.",
+              purge: "حُذف العنصر نهائيًا.",
+            }[action],
+      );
+    });
+  }
+  function detach(f: Item["files"][number]) {
+    if (!confirm("حذف المرفق «" + f.name + "» نهائيًا عند تشفير العنصر وحفظه؟"))
+      return;
+    if (!original?.files.some((x) => x.id === f.id)) drop([...discard, f.id]);
+    edit({ ...draft, files: draft.files.filter((x) => x.id !== f.id) });
+  }
+  function switchList() {
+    toggle(-1);
+    showBin(!bin);
+    fail("");
+    notify("");
   }
   async function attach(input: File, signal: AbortSignal) {
     if (!fits(input.size))
@@ -384,7 +536,7 @@ function Unlocked({
     const id = crypto.randomUUID();
     const blob = await protect(master, draft.id, id, input, signal);
     signal.throwIfAborted();
-    await putFile("sealed", blob, id, signal, authorization);
+    await putFile("sealed", blob, id, signal, authorization, draft.id);
     signal.throwIfAborted();
     edit({
       ...draft,
@@ -418,7 +570,7 @@ function Unlocked({
     });
   }
   const names = (key: "folder" | "category") =>
-    Array.from(new Set(entries.map((e) => e[key]).filter(Boolean))).map(
+    Array.from(new Set(active.map((e) => e[key]).filter(Boolean))).map(
       (name) => <option key={name}>{name}</option>,
     );
   return (
@@ -438,6 +590,19 @@ function Unlocked({
           >
             <Settings2 />
             إعدادات الحماية
+          </button>
+        )}
+        {!settings && (
+          <button disabled={!!busy} onClick={switchList} aria-pressed={bin}>
+            {bin ? (
+              <>
+                <ArrowRight /> العودة إلى العناصر
+              </>
+            ) : (
+              <>
+                <Trash2 /> سلة المحذوفات <small>{trash.length}</small>
+              </>
+            )}
           </button>
         )}
         <small>قفل تلقائي بعد 5 دقائق من الخمول</small>
@@ -466,157 +631,256 @@ function Unlocked({
               المشفّر دون تغيير.
             </p>
           ))}
-          <fieldset ref={panel} disabled={!!busy} className="v-split">
-            <div>
-              <div className="v-tools">
-                <button onClick={() => select(blank())}>
-                  <Plus />
-                  عنصر جديد
-                </button>
-                <select
-                  aria-label="المجلدات"
-                  value={folder}
-                  onChange={(e) => filter(e.target.value)}
-                >
-                  <option value="">كل المجلدات</option>
-                  {names("folder")}
-                </select>
-                <select
-                  aria-label="التصنيفات"
-                  value={category}
-                  onChange={(e) => choose(e.target.value)}
-                >
-                  <option value="">كل التصنيفات</option>
-                  {names("category")}
-                </select>
-              </div>
-              <div className="v-list">
-                {entries
-                  .filter(
-                    (d) =>
-                      (!folder || d.folder === folder) &&
-                      (!category || d.category === category),
-                  )
-                  .map((d) => (
-                    <button
-                      aria-pressed={d.id === draft.id}
-                      key={d.id}
-                      onClick={() => select(d)}
-                    >
-                      {d.title}
+          <fieldset
+            ref={panel}
+            disabled={!!busy}
+            className={bin ? "v-manage" : "v-split"}
+          >
+            {bin ? (
+              <div className="v-trash">
+                <h2>سلة المحذوفات</h2>
+                <small>
+                  تبقى العناصر ومرفقاتها مشفّرة حتى استعادتها أو حذفها نهائيًا.
+                </small>
+                {!trash.length && <p className="v-blank">السلة فارغة</p>}
+                {trash.map((item) => (
+                  <div className="v-line" key={item.id}>
+                    <span>
+                      {item.title}
+                      <small>
+                        {[item.folder, item.category]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </small>
+                    </span>
+                    <button onClick={() => move(item, "restore")}>
+                      <RotateCcw />
+                      استعادة
                     </button>
-                  ))}
-              </div>
-            </div>
-            <div className="v-detail" spellCheck={false}>
-              <input
-                autoComplete="off"
-                placeholder="عنوان العنصر"
-                value={draft.title}
-                onChange={(e) => edit({ ...draft, title: e.target.value })}
-              />
-              <div className="v-line">
-                {(["folder", "category"] as const).map((k) => (
-                  <label key={k}>
-                    <input
-                      autoComplete="off"
-                      placeholder={k === "folder" ? "مجلد" : "تصنيف"}
-                      list={"v-" + k}
-                      value={draft[k]}
-                      onChange={(e) => edit({ ...draft, [k]: e.target.value })}
-                    />
-                    <datalist id={"v-" + k}>{names(k)}</datalist>
-                  </label>
+                    <button
+                      className="v-remove"
+                      onClick={() => move(item, "purge")}
+                    >
+                      <Trash2 />
+                      حذف نهائي
+                    </button>
+                  </div>
                 ))}
+                {busy && <small role="status">{busy}</small>}
               </div>
-              {draft.fields.map((f, i) => (
-                <div key={i} className="v-field">
+            ) : (
+              <>
+                <div>
+                  <div className="v-tools">
+                    <button onClick={() => select(blank())}>
+                      <Plus />
+                      عنصر جديد
+                    </button>
+                    <select
+                      aria-label="المجلدات"
+                      value={folder}
+                      onChange={(e) => filter(e.target.value)}
+                    >
+                      <option value="">كل المجلدات</option>
+                      {names("folder")}
+                    </select>
+                    <select
+                      aria-label="التصنيفات"
+                      value={category}
+                      onChange={(e) => choose(e.target.value)}
+                    >
+                      <option value="">كل التصنيفات</option>
+                      {names("category")}
+                    </select>
+                  </div>
+                  <div className="v-list">
+                    {active
+                      .filter(
+                        (d) =>
+                          (!folder || d.folder === folder) &&
+                          (!category || d.category === category),
+                      )
+                      .map((d) => (
+                        <div key={d.id} className="v-entry">
+                          <button
+                            aria-pressed={d.id === draft.id}
+                            onClick={() => select(d)}
+                          >
+                            {d.title}
+                          </button>
+                          <button
+                            title="تعديل"
+                            aria-label={"تعديل " + d.title}
+                            onClick={() => select(d)}
+                          >
+                            <Pencil />
+                          </button>
+                          <button
+                            title="نقل إلى السلة"
+                            className="v-remove"
+                            aria-label={"حذف " + d.title}
+                            onClick={() => move(d, "trash")}
+                          >
+                            <Trash2 />
+                          </button>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+                <div className="v-detail" spellCheck={false}>
                   <input
                     autoComplete="off"
-                    placeholder="اسم الحقل"
-                    value={f.label}
-                    onChange={(e) => update(i, { label: e.target.value })}
+                    ref={title}
+                    placeholder="عنوان العنصر"
+                    value={draft.title}
+                    onChange={(e) => edit({ ...draft, title: e.target.value })}
                   />
-                  {shown === i ? (
-                    <textarea
-                      autoComplete="off"
-                      dir="auto"
-                      placeholder="القيمة"
-                      value={f.value}
-                      onChange={(e) => update(i, { value: e.target.value })}
-                    />
-                  ) : (
+                  <div className="v-line">
+                    {(["folder", "category"] as const).map((k) => (
+                      <label key={k}>
+                        <input
+                          autoComplete="off"
+                          placeholder={k === "folder" ? "مجلد" : "تصنيف"}
+                          list={"v-" + k}
+                          value={draft[k]}
+                          onChange={(e) =>
+                            edit({ ...draft, [k]: e.target.value })
+                          }
+                        />
+                        <datalist id={"v-" + k}>{names(k)}</datalist>
+                      </label>
+                    ))}
+                  </div>
+                  {draft.fields.map((f, i) => (
+                    <div key={i} className="v-field">
+                      <input
+                        autoComplete="off"
+                        placeholder="اسم الحقل"
+                        value={f.label}
+                        onChange={(e) => update(i, { label: e.target.value })}
+                      />
+                      {shown === i ? (
+                        <textarea
+                          autoComplete="off"
+                          dir="auto"
+                          placeholder="القيمة"
+                          value={f.value}
+                          onChange={(e) => update(i, { value: e.target.value })}
+                        />
+                      ) : (
+                        <input
+                          type="password"
+                          placeholder="القيمة"
+                          autoComplete="off"
+                          value={f.value}
+                          readOnly={f.value.includes("\n")}
+                          onChange={(e) => update(i, { value: e.target.value })}
+                        />
+                      )}
+                      <button
+                        aria-label={shown === i ? "إخفاء" : "إظهار"}
+                        onClick={() => toggle(shown === i ? -1 : i)}
+                      >
+                        {shown === i ? <EyeOff /> : <Eye />}
+                      </button>
+                      <button
+                        title="حذف الحقل"
+                        className="v-remove"
+                        aria-label={"حذف الحقل " + (i + 1)}
+                        onClick={() => {
+                          toggle(-1);
+                          edit({
+                            ...draft,
+                            fields: draft.fields.filter((_, j) => j !== i),
+                          });
+                        }}
+                      >
+                        <Trash2 />
+                      </button>
+                    </div>
+                  ))}
+                  <div className="v-tools">
+                    <button
+                      onClick={() =>
+                        edit({
+                          ...draft,
+                          fields: [...draft.fields, { label: "", value: "" }],
+                        })
+                      }
+                    >
+                      <Plus />
+                      حقل
+                    </button>
+                    <button onClick={() => file.current?.click()}>
+                      <Paperclip />
+                      مرفق مشفّر
+                    </button>
                     <input
-                      type="password"
-                      placeholder="القيمة"
-                      autoComplete="off"
-                      value={f.value}
-                      readOnly={f.value.includes("\n")}
-                      onChange={(e) => update(i, { value: e.target.value })}
+                      hidden
+                      type="file"
+                      ref={file}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = "";
+                        if (f)
+                          void task("تشفير ورفع…", (signal) =>
+                            attach(f, signal),
+                          );
+                      }}
                     />
-                  )}
-                  <button
-                    aria-label={shown === i ? "إخفاء" : "إظهار"}
-                    onClick={() => toggle(shown === i ? -1 : i)}
-                  >
-                    {shown === i ? <EyeOff /> : <Eye />}
-                  </button>
+                  </div>
+                  {draft.files.map((f) => (
+                    <div className="v-attachment" key={f.id}>
+                      <button
+                        onClick={() =>
+                          void task("التحقق وفك التشفير…", (signal) =>
+                            get(f, signal),
+                          )
+                        }
+                      >
+                        <ArrowDownToLine />
+                        {f.name}
+                      </button>
+                      <button
+                        className="v-remove"
+                        title="حذف المرفق"
+                        aria-label={"حذف المرفق " + f.name}
+                        onClick={() => detach(f)}
+                      >
+                        <Trash2 />
+                      </button>
+                    </div>
+                  ))}
+                  <div className="v-line">
+                    <button
+                      className="v-gold"
+                      disabled={!draft.title.trim()}
+                      onClick={() => void task("جارٍ التشفير…", save)}
+                    >
+                      تشفير وحفظ
+                    </button>
+                    <small role="status">
+                      {busy ||
+                        (changed
+                          ? "تعديلات غير محفوظة"
+                          : saved
+                            ? "تم الحفظ"
+                            : "")}
+                    </small>
+                  </div>
                 </div>
-              ))}
-              <div className="v-tools">
-                <button
-                  onClick={() =>
-                    edit({
-                      ...draft,
-                      fields: [...draft.fields, { label: "", value: "" }],
-                    })
-                  }
-                >
-                  <Plus />
-                  حقل
-                </button>
-                <button onClick={() => file.current?.click()}>
-                  <Paperclip />
-                  مرفق مشفّر
-                </button>
-                <input
-                  hidden
-                  type="file"
-                  ref={file}
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = "";
-                    if (f)
-                      void task("تشفير ورفع…", (signal) => attach(f, signal));
-                  }}
-                />
-              </div>
-              {draft.files.map((f) => (
-                <button
-                  key={f.id}
-                  onClick={() =>
-                    void task("التحقق وفك التشفير…", (signal) => get(f, signal))
-                  }
-                >
-                  <ArrowDownToLine />
-                  {f.name}
-                </button>
-              ))}
-              <div className="v-line">
-                <button
-                  className="v-gold"
-                  disabled={!draft.title.trim()}
-                  onClick={() => void task("جارٍ التشفير…", save)}
-                >
-                  تشفير وحفظ
-                </button>
-                <small role="status">
-                  {busy ||
-                    (changed ? "تعديلات غير محفوظة" : saved ? "تم الحفظ" : "")}
-                </small>
-              </div>
-              {error && <p role="alert">{error}</p>}
-            </div>
+              </>
+            )}
+            {notice && (
+              <small className="v-outcome" role="status">
+                {notice}
+              </small>
+            )}
+            {error && (
+              <p className="v-outcome" role="alert">
+                {error}
+              </p>
+            )}
           </fieldset>
         </>
       )}

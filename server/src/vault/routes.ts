@@ -12,6 +12,7 @@ import {
   capacity,
   documentSchema,
   recordKey,
+  moveInput,
   recordLimit,
   saveInput,
   section,
@@ -21,6 +22,7 @@ import {
   type Picture,
 } from "../../../shared/vault.js";
 import type { OwnerAccess } from "../owner/routes.js";
+import { cleanRemoved, expireStaged, reconcile } from "./attachments.js";
 import { deliver, receive, requireVault, usage, VaultError } from "./files.js";
 
 async function query(c: PoolConnection, sql: string, args: string[] = []) {
@@ -31,7 +33,7 @@ async function used(c: PoolConnection) {
     (
       await query(
         c,
-        "SELECT COALESCE(SUM(byte_count),0) AS total FROM vault_files",
+        "SELECT COALESCE(SUM(byte_count),0) AS total FROM vault_files f LEFT JOIN vault_sealed_links l ON f.file_id=l.file_id WHERE l.phase IS NULL OR l.phase<>'purged'",
       )
     )[0]!.total,
   );
@@ -110,7 +112,11 @@ function decodePage(rows: RowDataPacket[], group: string) {
         recordKey(entry.doc) === row.record_key && section(entry.doc) === group,
         503,
       );
-      valid.push(entry);
+      valid.push(
+        group === "security"
+          ? { ...entry, trashed: row.section_name === "security_bin" }
+          : entry,
+      );
     } catch (error) {
       // Trust only the primary key for a damage notice, never the broken payload.
       if (group !== "security" || !row.record_key.startsWith("secret-"))
@@ -200,7 +206,7 @@ export function vaultRoutes(
         !(
           await query(
             c,
-            "SELECT 1 FROM vault_records WHERE section_name='security' LIMIT 1",
+            "SELECT 1 FROM vault_records WHERE section_name IN ('security','security_bin') LIMIT 1",
           )
         ).length,
         503,
@@ -235,7 +241,11 @@ export function vaultRoutes(
   api.get("/files/:id", async (req, res) => {
     const id = uuid.parse(req.params.id);
     const [file] = await read((c) =>
-      query(c, "SELECT * FROM vault_files WHERE file_id=?", [id]),
+      query(
+        c,
+        "SELECT f.* FROM vault_files f LEFT JOIN vault_sealed_links l ON f.file_id=l.file_id WHERE f.file_id=? AND f.media<>'uploading' AND (l.phase IS NULL OR l.phase IN ('staged','linked'))",
+        [id],
+      ),
     );
     requireVault(file, 404);
     if (file.media === "sealed")
@@ -246,12 +256,56 @@ export function vaultRoutes(
   api.put("/files/:media/:id", async (req, res) => {
     if (req.params.media === "sealed")
       authorize(req, await read((c) => currentKeys(c)));
+    const owner =
+      req.params.media === "sealed"
+        ? uuid.parse(req.get("X-Oscar-Item"))
+        : null;
     requireVault(!uploading, 429);
     uploading = true;
+    let reserved: string | undefined;
     try {
-      const data = await receive(req, root, await read(used));
+      const data = await receive(
+        req,
+        root,
+        await read(used),
+        async (id, bytes) => {
+          requireVault(owner);
+          await commit(token(req)!, async (c) => {
+            authorize(req, await currentKeys(c, true));
+            const [item] = await query(
+              c,
+              "SELECT section_name FROM vault_records WHERE record_key=? FOR UPDATE",
+              ["secret-" + owner],
+            );
+            requireVault(!item || item.section_name === "security", 409);
+            requireVault((await used(c)) + bytes <= capacity, 507);
+            await c.execute(
+              "INSERT INTO vault_files(file_id,relative_path,media,byte_count,digest) VALUES(?,?,'uploading',?,'')",
+              [id, "vault-v1/" + id, bytes],
+            );
+            await c.execute(
+              "INSERT INTO vault_sealed_links(file_id,item_id,phase) VALUES(?,?,'staged')",
+              [id, owner],
+            );
+          });
+          reserved = id;
+        },
+      );
       await commit(token(req)!, async (c) => {
-        if (data.media === "sealed") authorize(req, await currentKeys(c, true));
+        if (data.media === "sealed") {
+          authorize(req, await currentKeys(c, true));
+          const [row] = await query(
+            c,
+            "SELECT phase FROM vault_sealed_links WHERE file_id=? FOR UPDATE",
+            [data.id],
+          );
+          requireVault(row?.phase === "staged", 409);
+          await c.execute(
+            "UPDATE vault_files SET media='sealed',digest=? WHERE file_id=? AND media='uploading'",
+            [data.digest, data.id],
+          );
+          return;
+        }
         requireVault((await used(c)) + data.bytes <= capacity, 507);
         await c.execute(
           "INSERT INTO vault_files(file_id,relative_path,media,byte_count,digest) VALUES(?,?,?,?,?)",
@@ -261,6 +315,24 @@ export function vaultRoutes(
       res
         .status(201)
         .json({ id: data.id, bytes: data.bytes, digest: data.digest });
+    } catch (error) {
+      if (reserved) {
+        // A lost acknowledgement might hide a successful commit. Only retire
+        // this upload if the database still proves it never became readable.
+        try {
+          await read((c) =>
+            c.execute(
+              `UPDATE vault_sealed_links l JOIN vault_files f ON f.file_id=l.file_id
+          SET l.phase='removing' WHERE l.file_id=? AND l.phase='staged' AND f.media='uploading'`,
+              [reserved!],
+            ),
+          );
+          await cleanRemoved(read, root);
+        } catch {
+          /* The next authenticated sweep handles a database outage. */
+        }
+      }
+      throw error;
     } finally {
       uploading = false;
     }
@@ -272,19 +344,83 @@ export function vaultRoutes(
     const rows = await read(async (c) => {
       const data = await query(
         c,
-        "SELECT record_key," +
+        "SELECT section_name,record_key," +
           columns +
-          " FROM vault_records WHERE section_name=? AND record_key>? AND record_key<>'keys' ORDER BY record_key LIMIT 64",
-        [group, after],
+          " FROM vault_records WHERE section_name IN (?,?) AND record_key>? AND record_key<>'keys' ORDER BY record_key LIMIT 64",
+        [group, group === "security" ? "security_bin" : group, after],
       );
       if (group === "security") authorize(req, await currentKeys(c));
       return data;
     });
     res.json(decodePage(rows, group));
   });
+  api.post("/security/cleanup", async (req, res) => {
+    await commit(token(req)!, async (c) => {
+      authorize(req, await currentKeys(c, true));
+      await expireStaged(c);
+    });
+    res.json(await cleanRemoved(read, root));
+  });
+  api.post("/security/items", async (req, res) => {
+    requireVault(req.is("application/json"), 415);
+    const { action, id, revision, request, files } = moveInput.parse(req.body);
+    const key = "secret-" + id;
+    const target = {
+      trash: "security_bin",
+      restore: "security",
+      purge: "security_purged",
+    }[action];
+    await commit(token(req)!, async (c) => {
+      authorize(req, await currentKeys(c, true));
+      const [old] = await query(
+        c,
+        "SELECT section_name,request_key," +
+          columns +
+          " FROM vault_records WHERE record_key=? FOR UPDATE",
+        [key],
+      );
+      requireVault(old, 404);
+      if (old.request_key === request) {
+        requireVault(
+          old.section_name === target && old.revision === revision + 1,
+          409,
+        );
+        return;
+      }
+      requireVault(
+        old.revision === revision &&
+          old.section_name ===
+            (action === "trash" ? "security" : "security_bin"),
+        409,
+      );
+      const { doc } = unpack(old);
+      requireVault(doc.kind === "secret" && doc.id === id, 409);
+      if (action === "trash")
+        await reconcile(c, id, revision, {
+          before: files,
+          after: files,
+          discard: [],
+        });
+      if (action === "purge")
+        await c.execute(
+          "UPDATE vault_sealed_links SET phase='removing' WHERE item_id=? AND phase IN ('linked','staged')",
+          [id],
+        );
+      // Keep a content-free tombstone so a stale create cannot resurrect a purged UUID.
+      await c.execute(
+        "UPDATE vault_records SET section_name=?,revision=revision+1,request_key=?,payload=IF(?='security_purged','{}',payload) WHERE record_key=?",
+        [target, request, target, key],
+      );
+    });
+    res.json({
+      revision: revision + 1,
+      cleanupPending:
+        action === "purge" && (await cleanRemoved(read, root)).cleanupPending,
+    });
+  });
   api.post("/", async (req, res) => {
     requireVault(req.is("application/json"), 415);
-    const { doc, revision, request } = saveInput.parse(req.body);
+    const { doc, revision, request, links } = saveInput.parse(req.body);
     requireVault(doc.kind !== "keys", 403);
     const key = recordKey(doc),
       payload = JSON.stringify(doc);
@@ -293,17 +429,21 @@ export function vaultRoutes(
       if (doc.kind === "secret") authorize(req, await currentKeys(c, true));
       const [old] = await query(
         c,
-        "SELECT request_key," +
+        "SELECT section_name,request_key," +
           columns +
           " FROM vault_records WHERE record_key=? FOR UPDATE",
         [key],
       );
+      requireVault(!old || old.section_name === section(doc), 409);
       if (old?.request_key === request) {
         requireVault(JSON.stringify(unpack(old).doc) === payload, 409);
         return unpack(old);
       }
       requireVault((old?.revision ?? 0) === revision, 409);
-      await validateLinks(c, doc);
+      if (doc.kind === "secret") {
+        requireVault(links, 409);
+        await reconcile(c, doc.id, revision, links);
+      } else await validateLinks(c, doc);
       if (old)
         await c.execute(
           "UPDATE vault_records SET revision=revision+1, request_key=?,payload=? WHERE record_key=?",
@@ -324,7 +464,14 @@ export function vaultRoutes(
         )[0]!,
       );
     });
-    res.json(saved);
+    res.json(
+      doc.kind === "secret"
+        ? {
+            ...saved,
+            cleanupPending: (await cleanRemoved(read, root)).cleanupPending,
+          }
+        : saved,
+    );
   });
   api.use(((error, _req, res, _next) => {
     void _next;
