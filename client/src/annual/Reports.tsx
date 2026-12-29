@@ -201,7 +201,15 @@ export function Reports({
           </div>
         ))}
       </div>
-      <Trend key={period} points={r.points} />
+      {ledger.some((m) => m.entry.kind === "loan" && !m.entry.day) && (
+        <p className="a-muted">
+          يوجد اقتراض بلا تاريخ. يظهر في إجمالي السنة فقط، وتتعذّر معرفة الأرصدة
+          السابقة بدقة.
+        </p>
+      )}
+      {(r.points.length > 0 || period > book.today) && (
+        <Trend key={period} points={r.points} />
+      )}
       <div className="f-pair">
         <div>
           <h2>المبالغ الواردة</h2>

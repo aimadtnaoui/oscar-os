@@ -302,6 +302,8 @@ function RecordDetail({
           e.time,
           e.end && "حتى " + e.end,
           e.month,
+          e.deadline &&
+            (e.kind === "goal" ? "الموعد النهائي " : "الاستحقاق ") + e.deadline,
           e.kind === "treatment" && e.day
             ? "المقبل " + nextSession(e.day)
             : e.next && "المقبل " + e.next,

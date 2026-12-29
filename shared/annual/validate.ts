@@ -19,8 +19,6 @@ export const dated: Kind[] = [
   "earned",
   "gift",
   "cost",
-  "legacy",
-  "loan",
   "pay",
   "reserve",
   "release",
@@ -133,6 +131,22 @@ export function validate(
       );
       if (!["staff", "wage", "commitment", "task"].includes(k))
         check(e.day <= today, "لا يمكن تسجيل إنجاز أو دفع مستقبلي.");
+    }
+    if (e.deadline) {
+      check(
+        k === "goal" || k === "loan" || k === "legacy",
+        "الموعد خاص بالهدف أو الدين.",
+      );
+      if (k === "goal")
+        check(
+          e.deadline.startsWith(year + "-"),
+          "اختر الموعد النهائي ضمن سنة الهدف.",
+        );
+      else
+        check(
+          e.deadline >= "1000-01-01" && (!e.day || e.deadline >= e.day),
+          "الاستحقاق يسبق تاريخ الاقتراض.",
+        );
     }
     if (e.month)
       check(

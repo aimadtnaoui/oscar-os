@@ -44,14 +44,26 @@ export function report(
   let cursor = 0,
     cash = 0n,
     debt = 0n;
+  // An undated loan belongs to its year only. Earlier closing stocks are unknown.
+  const undated = ledger.some((m) => m.entry.kind === "loan" && !m.entry.day);
   for (const key of days) {
     if (key > today) break;
     const until = monthly ? key : key + "-31";
-    while (cursor < ledger.length && ledger[cursor]!.entry.day! <= until) {
+    while (
+      cursor < ledger.length &&
+      (ledger[cursor]!.entry.day ?? "") <= until
+    ) {
       const row = ledger[cursor++]!;
       cash = row.cash;
       debt = row.debt;
     }
+    if (
+      undated &&
+      key !== today.slice(0, key.length) &&
+      !key.endsWith("-12-31") &&
+      key !== year + "-12"
+    )
+      continue;
     points.push({ key, cash, debt, percent: rate(cash, target) });
   }
   const earned: Entry[] = [],
@@ -63,7 +75,12 @@ export function report(
     sales = 0n,
     repaid = 0n;
   for (const { entry: e, delta } of ledger) {
-    if (!e.day!.startsWith(period) || !delta || e.kind === "opening") continue;
+    if (
+      !delta ||
+      e.kind === "opening" ||
+      (e.day ? !e.day.startsWith(period) : monthly)
+    )
+      continue;
     if (delta > 0n) incoming += delta;
     else outgoing -= delta;
     if (outflows.includes(e.kind)) expenses.push(e);

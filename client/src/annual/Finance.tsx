@@ -33,6 +33,9 @@ const tabs = ["النظرة العامة", "العمليات", "المصادر �
 const source = (m: Movement) =>
   ["earned", "gift"].includes(m.entry.kind) ? m.entry.name : undefined;
 export function Ledger({ context, rows }: LedgerProps) {
+  const uncertain = context.book.entries.some(
+    (e) => e.kind === "loan" && !e.day,
+  );
   const names = new Map(context.book.entries.map((e) => [e.id, e.name]));
   return (
     <div className="f-ledger">
@@ -72,7 +75,7 @@ export function Ledger({ context, rows }: LedgerProps) {
                   </span>
                 </span>
                 <span className="f-date">
-                  <bdi>{e.day}</bdi>
+                  <bdi>{e.day ?? "بلا تاريخ"}</bdi>
                   {e.time && (
                     <>
                       {" "}
@@ -90,7 +93,7 @@ export function Ledger({ context, rows }: LedgerProps) {
                 </bdi>
                 <span className="f-after">
                   <small>الرصيد </small>
-                  <bdi>{mad(cash)}</bdi>
+                  <bdi>{uncertain ? "غير محدّد" : mad(cash)}</bdi>
                 </span>
                 <ChevronLeft size={15} />
               </button>
@@ -292,7 +295,8 @@ function Obligations({
         {debts.map((e) => (
           <div key={e.id} className="f-line">
             <button onClick={() => context.inspect(e)}>
-              {e.name} · {e.day}
+              {e.name} · {e.day ?? "بلا تاريخ"}{" "}
+              {e.deadline && " · الاستحقاق " + e.deadline}
             </button>
             <bdi>{mad(totals.loans.get(e.id)!)}</bdi>
             <button

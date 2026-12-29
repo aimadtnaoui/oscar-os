@@ -1,6 +1,6 @@
 import { Brand } from "./Brand";
 import { Dial } from "./Dial";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowLeft, Eye, EyeOff, LockKeyhole } from "lucide-react";
 import { SystemStatus } from "./SystemStatus";
 import { Landscape } from "./Landscape";
@@ -11,6 +11,13 @@ import { Shell } from "./Shell";
 declare const __APP_VERSION__: string;
 
 function Login({ access, online }: { access: Access; online: boolean }) {
+  useEffect(() => {
+    const open = (e: MessageEvent) => {
+      if (e.data === "oscar-inbox-open") location.hash = "notifications";
+    };
+    navigator.serviceWorker?.addEventListener("message", open);
+    return () => navigator.serviceWorker?.removeEventListener("message", open);
+  }, []);
   const [visible, setVisible] = useState(false);
   return (
     <main className="entry">

@@ -37,6 +37,10 @@ export default function Vault() {
   }, [s, group]);
   useEffect(() => {
     void s.meter();
+    const moments = () => {
+      if (location.hash === "#vault/moments") choose("moments");
+    };
+    window.addEventListener("hashchange", moments);
     const warn = (e: BeforeUnloadEvent) => {
       if (s.dirty || s.activity) {
         e.preventDefault();
@@ -46,7 +50,7 @@ export default function Vault() {
     const leave = (e: MouseEvent) => {
       if (
         !(e.target instanceof Element) ||
-        !e.target.closest("nav a,.exit button")
+        !e.target.closest("nav a,.exit button,.notice-link")
       )
         return;
       if (s.dirty || s.activity) {
@@ -68,6 +72,7 @@ export default function Vault() {
       document.removeEventListener("visibilitychange", flush);
       document.removeEventListener("click", leave, true);
       window.removeEventListener("beforeunload", warn);
+      window.removeEventListener("hashchange", moments);
       void s.flush();
     };
   }, [s]);

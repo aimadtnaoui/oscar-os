@@ -40,3 +40,38 @@ self.addEventListener("fetch", (event) => {
     ),
   );
 });
+
+// The server sends only a signal. Never mirror payload text or URLs on screen.
+self.addEventListener("push", (event) => {
+  const test = event.data?.text() === "test";
+  event.waitUntil(
+    Promise.all([
+      self.registration.showNotification("OSCAR OS", {
+        body: test
+          ? "هذا إشعار تجريبي."
+          : "لديك تحديثات جديدة في مركز الإشعارات.",
+        icon: "/icons/oscar-192.png",
+        lang: "ar",
+        dir: "rtl",
+        tag: test ? "oscar-test" : "oscar-inbox",
+      }),
+      self.clients.matchAll({ type: "window" }).then((clients) => {
+        for (const client of clients) client.postMessage("oscar-inbox-refresh");
+      }),
+    ]),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: "window" });
+      const client = windows.find((c) => new URL(c.url).pathname === "/");
+      if (client) {
+        await client.focus();
+        client.postMessage("oscar-inbox-open");
+      } else await self.clients.openWindow("/#notifications");
+    })(),
+  );
+});

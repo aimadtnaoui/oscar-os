@@ -1,3 +1,6 @@
+import { command } from "../../../shared/notifications.js";
+import { act, authorized } from "../notifications/actions.js";
+import { tick } from "../notifications/tick.js";
 import { vaultRoutes } from "../vault/routes.js";
 import { storageProbe } from "../storage-probe.js";
 import { evolutionInput } from "../../../shared/evolution.js";
@@ -67,6 +70,29 @@ export function ownerRoutes(access?: OwnerAccess) {
       : undefined;
   }
 
+  // A device can remain subscribed across session expiry. Explicit logout
+  // revokes this browser even when the original session has since expired.
+  const deviceCookie = secure ? "__Host-oscar-device" : "oscar-local-device";
+  function currentDevice(req: Request) {
+    const value = req.headers.cookie
+      ?.split(";")
+      .map((c) => c.trim())
+      .find((c) => c.startsWith(deviceCookie + "="))
+      ?.slice(deviceCookie.length + 1);
+    if (!access || !value) return "";
+    const [id, mac] = value.split(".");
+    return id &&
+      /^[a-f0-9]{64}$/.test(id) &&
+      digest(access.hash, "push:" + id) === mac
+      ? id
+      : "";
+  }
+  routes.post("/internal/notifications/run", async (req, res) => {
+    if (!authorized(req.get("X-Oscar-Cron")))
+      return reject(res, 403, "FORBIDDEN");
+    if (!access) return reject(res, 503, "UNAVAILABLE");
+    res.json(await tick(access));
+  });
   const root = process.env.STORAGE_ROOT;
   if (access) routes.use("/vault", vaultRoutes(access, token, root));
   if (access && store && root && process.env.OSCAR_STORAGE_PROBE === "1") {
@@ -91,6 +117,7 @@ export function ownerRoutes(access?: OwnerAccess) {
       "/discipline",
       "/annual",
       "/evolution",
+      "/notifications",
     ],
     (req, res, next) => {
       if (req.method === "GET" || req.method === "HEAD") return next();
@@ -131,9 +158,30 @@ export function ownerRoutes(access?: OwnerAccess) {
     }
   });
 
+  routes.post("/notifications", async (req, res) => {
+    const key = token(req);
+    if (!access || !key) return reject(res, 401, "AUTH_REQUIRED");
+    const parsed = command.safeParse(req.body);
+    if (!parsed.success) return invalid(res);
+    const current = currentDevice(req);
+    const result = await act(access, key, current, parsed.data);
+    if (typeof result === "number")
+      return reject(res, result, "NOTIFICATION_REQUEST_FAILED");
+    if ("registered" in result && result.registered) {
+      const id = result.registered;
+      res.cookie(deviceCookie, id + "." + digest(access.hash, "push:" + id), {
+        ...options,
+        maxAge: 365 * 86400000,
+      });
+    }
+    if (parsed.data.action === "revoke" && current === parsed.data.device)
+      res.clearCookie(deviceCookie, options);
+    res.json(result);
+  });
   routes.post("/logout", async (req, res) => {
     const key = token(req);
-    if (key && store) await store.revoke(key);
+    if (key && store) await store.revoke(key, currentDevice(req));
+    res.clearCookie(deviceCookie, options);
     res.clearCookie(name, options).status(204).end();
   });
 
