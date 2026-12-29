@@ -5,11 +5,12 @@ import { ArrowLeft, Eye, EyeOff, LockKeyhole } from "lucide-react";
 import { SystemStatus } from "./SystemStatus";
 import { Landscape } from "./Landscape";
 import { useAccess, type Access } from "./access";
+import { ConnectionGuard, useOnline } from "./ConnectionGuard";
 import { Shell } from "./Shell";
 
 declare const __APP_VERSION__: string;
 
-function Login({ access }: { access: Access }) {
+function Login({ access, online }: { access: Access; online: boolean }) {
   const [visible, setVisible] = useState(false);
   return (
     <main className="entry">
@@ -19,6 +20,7 @@ function Login({ access }: { access: Access }) {
           method="post"
           onSubmit={(event) => {
             event.preventDefault();
+            if (!online) return;
             const form = event.currentTarget;
             const value = String(new FormData(form).get("password"));
             setVisible(false);
@@ -43,7 +45,7 @@ function Login({ access }: { access: Access }) {
               autoComplete="current-password"
               required
               maxLength={256}
-              disabled={access.busy || access.loading}
+              disabled={access.busy || access.loading || !online}
             />
             <button
               type="button"
@@ -58,13 +60,15 @@ function Login({ access }: { access: Access }) {
           <button
             className="primary"
             type="submit"
-            disabled={access.busy || access.loading}
+            disabled={access.busy || access.loading || !online}
           >
             {access.busy ? "جارٍ الدخول…" : "دخول"}{" "}
             <ArrowLeft size={21} aria-hidden />
           </button>
           <div className="login-error" role="alert">
-            {access.error}
+            {online
+              ? access.error
+              : "انقطع الاتصال بالإنترنت. يتطلّب تسجيل الدخول اتصالًا بالشبكة."}
           </div>
         </form>
         <footer>
@@ -82,9 +86,13 @@ function Login({ access }: { access: Access }) {
 
 export function App() {
   const access = useAccess();
+  const online = useOnline();
   return access.data ? (
-    <Shell access={access} data={access.data} />
+    <>
+      <Shell access={access} data={access.data} />
+      {!online && <ConnectionGuard />}
+    </>
   ) : (
-    <Login access={access} />
+    <Login access={access} online={online} />
   );
 }

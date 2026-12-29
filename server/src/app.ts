@@ -31,7 +31,12 @@ export function createApp(
   app.use(
     express.static(clientDir, {
       setHeaders(res, path) {
-        if (path.endsWith(".html")) res.setHeader("Cache-Control", "no-store");
+        if (
+          path.endsWith(".html") ||
+          path.endsWith(".webmanifest") ||
+          path.endsWith("/sw.js")
+        )
+          res.setHeader("Cache-Control", "no-store");
         if (/\/vault-kdf-[\w-]+\.js$/.test(path))
           res.setHeader(
             "Content-Security-Policy",

@@ -930,3 +930,30 @@ select {
     transition: none !important;
   }
 }
+
+.install-app {
+  border-top: 1px solid var(--line);
+  padding-block: 10px;
+}
+.install-app button {
+  width: 100%;
+  min-height: 48px;
+  font-weight: 500;
+}
+.install-app button svg:first-child {
+  color: var(--gold);
+}
+.install-app button svg:last-child {
+  margin-inline-start: auto;
+  color: var(--muted);
+}
+.install-app button[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+.install-app p {
+  max-width: 62ch;
+  color: var(--muted);
+  line-height: 1.9;
+  font-size: 0.95rem;
+  padding-block: 4px 10px;
+}
