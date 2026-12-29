@@ -42,7 +42,17 @@ test("activation reports only safe stages and names in the existing alert", asyn
       },
     });
   });
-  await page.context().grantPermissions(["notifications"]);
+  // Set up the simulated browser before React checks Push support. Headless
+  // builds can deny notifications or omit PushManager regardless of grants.
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "Notification", {
+      value: { permission: "granted" },
+    });
+    Object.defineProperty(window, "PushManager", { value: class {} });
+    Object.defineProperty(navigator, "serviceWorker", {
+      value: Object.assign(new EventTarget(), { register: async () => ({}) }),
+    });
+  });
   await page.goto("/#settings");
   const area = page.locator(".notice-settings");
   await area.locator("summary").click();
@@ -50,6 +60,7 @@ test("activation reports only safe stages and names in the existing alert", asyn
     name: "تفعيل هذا الجهاز",
     exact: true,
   });
+  await expect(button).toBeVisible();
   const alert = area.getByRole("alert");
   async function attempt(step: string) {
     await page.evaluate(
