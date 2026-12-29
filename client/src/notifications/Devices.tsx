@@ -1,3 +1,7 @@
+import {
+  activationFailure,
+  type ActivationStage,
+} from "./activationDiagnostic";
 import { stopLocalPush } from "./local";
 import { useState } from "react";
 import { Smartphone } from "lucide-react";
@@ -15,37 +19,50 @@ const supported = () =>
   "serviceWorker" in navigator;
 
 async function subscribe(publicKey: string) {
-  // Must run inside the button gesture, in particular on iOS.
-  if ((await Notification.requestPermission()) !== "granted")
-    throw Error("لم يُمنح الإذن. يبقى المركز متاحًا داخل التطبيق.");
-  let sub;
+  let stage: ActivationStage = "PERMISSION";
+  let data: PushSubscriptionJSON;
   try {
+    // Must run inside the button gesture, in particular on iOS.
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") {
+      stage = permission === "denied" ? "DENIED" : "DEFAULT";
+      throw Error();
+    }
+    stage = "SW";
     const reg = await navigator.serviceWorker.getRegistration();
-    if (!reg?.active) throw Error();
+    if (!reg?.active) {
+      stage = reg ? "INACTIVE" : "MISSING";
+      throw Error();
+    }
+    stage = "VAPID";
     const key = Uint8Array.from(
       atob(publicKey.replaceAll("-", "+").replaceAll("_", "/")),
       (ch) => ch.charCodeAt(0),
     );
+    stage = "LOOKUP";
     const old = await reg.pushManager.getSubscription();
     if (
       old &&
       String(
         new Uint8Array(old.options.applicationServerKey ?? new ArrayBuffer(0)),
       ) !== String(key)
-    )
+    ) {
+      stage = "UNSUB";
       await old.unsubscribe();
-    sub = await reg.pushManager.subscribe({
+    }
+    stage = "SUB";
+    const sub = await reg.pushManager.subscribe({
       userVisibleOnly: true,
       applicationServerKey: key,
     });
-  } catch {
-    throw Error(
-      "تعذّر تفعيل هذا الجهاز. تحقّق من دعم المتصفح والإذن ثم أعد المحاولة.",
-    );
+    stage = "DATA";
+    data = sub.toJSON();
+  } catch (error) {
+    throw activationFailure(stage, error);
   }
-  const { endpoint, keys } = sub.toJSON();
+  const { endpoint, keys } = data;
   if (!endpoint || !keys?.auth || !keys.p256dh)
-    throw Error("بيانات الاشتراك غير مكتملة.");
+    throw activationFailure("DATA", new DOMException("", "DataError"));
   const ua = navigator.userAgent;
   const platform = ios
     ? "iPhone / iPad"
@@ -74,6 +91,7 @@ async function subscribe(publicKey: string) {
 export type Run = (
   work: () => Promise<unknown>,
   success: string,
+  refreshStage?: "REFRESH",
 ) => Promise<void>;
 export function Devices({ data, run }: { data: Configuration; run: Run }) {
   const [permission, change] = useState(() =>
@@ -107,13 +125,17 @@ export function Devices({ data, run }: { data: Configuration; run: Run }) {
             <button
               type="button"
               onClick={() =>
-                void run(async () => {
-                  try {
-                    await subscribe(data.publicKey!);
-                  } finally {
-                    change(Notification.permission);
-                  }
-                }, "تم تفعيل هذا الجهاز.")
+                void run(
+                  async () => {
+                    try {
+                      await subscribe(data.publicKey!);
+                    } finally {
+                      change(Notification.permission);
+                    }
+                  },
+                  "تم تفعيل هذا الجهاز.",
+                  "REFRESH",
+                )
               }
             >
               <Smartphone size={16} />

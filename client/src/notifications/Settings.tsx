@@ -43,14 +43,17 @@ function Options() {
     ) : (
       <p>جارٍ التحميل…</p>
     );
-  const run: Run = async (work, success) => {
+  const run: Run = async (work, success, refreshStage) => {
     if (busy) return;
     wait(true);
     fail("");
     say("");
     try {
       await work();
-      const next = await notify<Configuration>({ action: "settings" });
+      const next = await notify<Configuration>(
+        { action: "settings" },
+        refreshStage,
+      );
       set(next);
       if (next.revision !== data.revision) {
         if (
