@@ -58,7 +58,7 @@ export function deadlines(
     }
   if (types.has("salary"))
     for (const slip of payslips(entries, year)) {
-      if (slip.left > 0n && slip.month <= day.slice(0, 7))
+      if (slip.left > 0n && slip.month.startsWith(year + "-"))
         add(
           "salary",
           slip.staff.id + ":" + slip.month,
@@ -202,6 +202,10 @@ export async function candidates(
       const previous =
         due.has("protein") && years.has(y - 1) ? await read(y - 1) : undefined;
       list.push(...deadlines(await read(y), d, due, p, previous));
+      // Project January through the existing journal, even before the year is
+      // opened. Each book handles its own months only, never carried arrears.
+      if (due.has("salary") && !shift(d, p.salary.days).startsWith(y + "-"))
+        list.push(...deadlines(await read(y + 1), d, new Set(["salary"]), p));
     }
   }
   return list;

@@ -9,6 +9,8 @@ import {
 } from "../server/src/database/migrations";
 import { engines, isolatedDatabase } from "./isolated";
 import { ownerStore } from "../server/src/owner/store";
+import { defaults } from "../shared/notifications";
+import { candidates } from "../server/src/notifications/schedule";
 import { tick } from "../server/src/notifications/tick";
 import { act } from "../server/src/notifications/actions";
 import { hash, type Sender } from "../server/src/notifications/push";
@@ -170,6 +172,60 @@ it("12.3.4 upgrades 0016 and deduplicates deferred notices, overlapping runs and
     ]);
   } finally {
     vi.unstubAllEnvs();
+    await isolated.close();
+  }
+}, 180000);
+
+it("12.3.4 checks unpaid salaries across month and year boundaries without duplicating arrears", async () => {
+  const isolated = await isolatedDatabase(
+    engines.find((e) => e.version === "12.3.4")!.image,
+  );
+  try {
+    await isolated.bootstrap();
+    await isolated.db.withSession(async (db, c) => {
+      await write(c, "INSERT INTO workspace_years(year_number) VALUES(2027)");
+      const record = async (kind: string, day: string, details: object) => {
+        const id = randomUUID();
+        const change = await write(
+          c,
+          "INSERT INTO annual_changes(year_number,request_key,payload_hash) VALUES(2027,?,?)",
+          [randomUUID(), hash(id)],
+        );
+        await write(
+          c,
+          "INSERT INTO annual_entries(change_id,entity_key,entry_type,event_day,amount_centimes,details,removed) VALUES(?,?,?,?,10000,?,0)",
+          [change.insertId, id, kind, day, JSON.stringify(details)],
+        );
+        return id;
+      };
+      const salaries = async (day: string) =>
+        (await candidates(db, c, moroccanTime(day + "T15:00"), defaults))
+          .filter((n) => n.category === "salary")
+          .map((n) => n.detail);
+      const ref = await record("staff", "2027-11-01", {
+        name: "أ",
+        due: 2,
+        end: "2027-12-31",
+      });
+      expect(await salaries("2027-11-29")).toEqual([
+        "أ · 2027-12 · 2027-12-02",
+      ]);
+      await record("advance", "2027-11-29", { ref, month: "2027-12" });
+      expect(await salaries("2027-11-29")).toEqual([]);
+      expect(await salaries("2027-12-02")).toEqual([]);
+
+      await record("staff", "2027-12-01", { name: "ب", due: 1 });
+      const january = ["ب · 2028-01 · 2028-01-01"];
+      expect(await salaries("2027-12-29")).toEqual(january);
+      expect(await salaries("2027-12-30")).toEqual([]);
+      expect(await rows(c, "SELECT year_number FROM workspace_years")).toEqual([
+        { year_number: 2027 },
+      ]);
+      await write(c, "INSERT INTO workspace_years(year_number) VALUES(2028)");
+      expect(await salaries("2027-12-29")).toEqual(january);
+      expect(await salaries("2028-01-01")).toEqual(january);
+    });
+  } finally {
     await isolated.close();
   }
 }, 180000);
