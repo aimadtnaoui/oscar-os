@@ -30,6 +30,16 @@ export async function api(path: string, init?: RequestInit) {
     if (response.status === 412) window.dispatchEvent(new Event("vault-stale"));
     if (response.status === 401)
       window.dispatchEvent(new Event("oscar-expired"));
+    if (path === "/security/items" && !messages[response.status]) {
+      const stage = response.headers.get("X-Oscar-Item-Stage");
+      const step =
+        stage && /^(request|access|record|links|write|commit)$/.test(stage)
+          ? stage
+          : "http";
+      throw new Problem(
+        `تعذّر تأكيد العملية. راجع حالة العنصر قبل المحاولة مجددًا. (${response.status} · ${step})`,
+      );
+    }
     throw new Problem(
       messages[response.status] ??
         "تعذّر الوصول إلى الخزانة. راجع الاتصال والتخزين.",
