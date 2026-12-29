@@ -17,6 +17,7 @@ import {
   TrendingUp,
   X,
 } from "lucide-react";
+import { InstallApp } from "./InstallApp";
 import { Brand } from "./Brand";
 
 import { SystemStatus } from "./SystemStatus";
@@ -157,6 +158,7 @@ function Preferences({ data: { settings: p }, access }: Props) {
           ))}
         </select>
       </label>
+      <InstallApp />
       <h2>الجلسة</h2>
       <div className="session-row">
         <SystemStatus />

@@ -6,6 +6,9 @@ import "@fontsource/ibm-plex-sans-arabic/arabic-500.css";
 import "@fontsource/ibm-plex-sans-arabic/arabic-600.css";
 import "./style.css";
 import { App } from "./App";
+import { initializePwa } from "./pwa";
+
+initializePwa();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
