@@ -74,10 +74,6 @@ async function withVault(
     );
     await page.clock.install();
     page.setDefaultTimeout(13000);
-    await page.goto(origin + "/#settings");
-    await page.locator("#password").fill(password);
-    await page.locator("#password").press("Enter");
-    await page.locator("nav").waitFor();
     if (typeof seed === "function") {
       await migrateAtStartup(isolated.db, plan.slice(0, 13));
       await seed(isolated, root);
@@ -86,6 +82,13 @@ async function withVault(
       expect(await migrateAtStartup(isolated.db, plan)).toBe(
         plan.length - (seed ? 13 : 11),
       );
+    // Settings now reads private storage usage. Finish upgrading the isolated
+    // legacy fixture before serving the first authenticated page.
+    await page.goto(origin + "/#settings");
+    await page.locator("#password").fill(password);
+    await page.locator("#password").press("Enter");
+    await page.locator("nav").waitFor();
+    await expect(page.getByLabel("المساحة المستخدمة")).toBeVisible();
     await page.locator("nav a[href='#vault']").click();
     await work({ origin, api, password, root, isolated });
   } finally {
@@ -124,6 +127,9 @@ test("vault upgrade, private books, standalone collections and browser-only secr
           fullPage: true,
         });
     };
+    await page.getByLabel("السنة", { exact: true }).fill("2041");
+    await btn("إضافة السنة").click();
+    await saved();
     await btn("2024").click();
     await page.locator(".v-months button").first().click();
     const text = "قصة الشهر · January";
@@ -187,7 +193,9 @@ test("vault upgrade, private books, standalone collections and browser-only secr
           document.querySelectorAll(".v-print article img").length,
         ));
     });
+    await page.getByLabel("خيارات الكتاب").click();
     await btn("تصدير PDF").click();
+    await page.getByLabel("خيارات الكتاب").click();
     await expect(page.locator("body")).toHaveAttribute("data-printed", "1");
     await capture("moments", 1366);
     await capture("moments-mobile", 360);
@@ -202,6 +210,7 @@ test("vault upgrade, private books, standalone collections and browser-only secr
     await btn("إضافة").click();
     await btn("أرشفة").click();
     await saved();
+    await btn("المرشحات").click();
     await page.getByLabel("حسب الحالة").selectOption({ label: "المؤرشفة" });
     await expect(page.getByLabel("العنوان")).toHaveValue("مشروع");
     await btn("مستقبلي").click();
@@ -210,6 +219,7 @@ test("vault upgrade, private books, standalone collections and browser-only secr
     await btn("تحديد كمحقق").click();
     await saved();
     await page.reload();
+    await expect(btn("2041")).toBeVisible();
     await btn("2024").click();
     await page.locator(".v-months button").first().click();
     await expect(page.getByLabel("قصة الشهر")).toHaveValue(text);
@@ -251,6 +261,7 @@ test("vault upgrade, private books, standalone collections and browser-only secr
     await page.getByPlaceholder("كلمة مرور جديدة").fill(next);
     await page.getByPlaceholder("تأكيد كلمة المرور").fill(next);
     await btn("استرجاع").click();
+    await btn(secret).click();
     await expect(page.getByPlaceholder("القيمة")).toHaveValue(secret);
     const download = page.waitForEvent("download");
     await btn(filename).click();
@@ -1052,6 +1063,8 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
       expect((await readFile(await (await take).path())).equals(bytes)).toBe(
         true,
       );
+      await click("العودة إلى القائمة");
+      await expect(page.locator(".v-security .v-detail")).toBeHidden();
       await click("عنصر جديد");
       await expect(btn(toTrash)).toHaveCount(0);
       await fill("عنوان العنصر", "يبقى");
@@ -1076,6 +1089,7 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
       await click("استعادة");
       await expect(page.getByText("السلة فارغة")).toBeVisible();
       await click("العودة إلى العناصر");
+      await click("العودة إلى القائمة");
       await expect(titles).toHaveText(["يبقى", title]);
       await click(title);
       await expect(page.getByPlaceholder("عنوان العنصر")).toHaveValue(title);
@@ -1141,9 +1155,13 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
       );
       expect(empty).toHaveLength(1);
 
+      await click("يبقى");
       await fill("عنوان العنصر", "مسودة");
+      await click("العودة إلى القائمة");
       await decide("عنصر جديد", "إلغاء");
+      await click("متابعة التعديل");
       await expect(page.getByPlaceholder("عنوان العنصر")).toHaveValue("مسودة");
+      await click("العودة إلى القائمة");
       await decide("عنصر جديد", "تجاهل التعديلات");
       await expect(page.getByPlaceholder("عنوان العنصر")).toHaveValue("");
       await fill("عنوان العنصر", "مسودة");

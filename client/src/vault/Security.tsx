@@ -402,6 +402,7 @@ function Unlocked({
     [notice, notify] = useState("");
   const [discard, drop] = useState<string[]>([]);
   const title = useRef<HTMLInputElement>(null);
+  const [editing, setEditing] = useState(() => active.length === 0);
   const [draft, edit] = useState<Item>(() => active[0] ?? blank());
   const [folder, filter] = useState(""),
     [category, choose] = useState("");
@@ -431,7 +432,7 @@ function Unlocked({
     const guard = (e: MouseEvent) => {
       if (e.defaultPrevented || !(e.target instanceof Element)) return;
       const target = e.target.closest<HTMLElement>(
-        "nav a,.v-tabs button:not([aria-pressed=true])",
+        "nav a,.mobile-settings,.v-tabs button:not([aria-pressed=true])",
       );
       if (!target || target === approvedLink.current) return;
       e.preventDefault();
@@ -460,7 +461,8 @@ function Unlocked({
   }, [changed, busy]);
   function select(d: Item) {
     if (d.id === draft.id) {
-      title.current?.focus();
+      setEditing(true);
+      requestAnimationFrame(() => title.current?.focus());
       return;
     }
     if (changed) {
@@ -473,6 +475,7 @@ function Unlocked({
     } else openDraft(d);
   }
   function openDraft(d: Item) {
+    setEditing(true);
     edit(d);
     notify("");
     drop([]);
@@ -657,6 +660,7 @@ function Unlocked({
       const updated = { ...item, revision, trashed: action === "trash" };
       set(action === "purge" ? others : [updated, ...others]);
       if (current || (action === "restore" && !changed)) {
+        setEditing(action === "restore");
         edit(
           action === "restore"
             ? updated
@@ -874,6 +878,7 @@ function Unlocked({
           <fieldset
             ref={panel}
             disabled={!!busy}
+            data-editor={editing}
             className={bin ? "v-manage" : "v-split"}
           >
             {bin ? (
@@ -929,6 +934,11 @@ function Unlocked({
               <>
                 <div>
                   <div className="v-tools">
+                    {changed && (
+                      <button className="v-back" onClick={() => select(draft)}>
+                        متابعة التعديل
+                      </button>
+                    )}
                     <button onClick={() => select(blank())}>
                       <Plus />
                       عنصر جديد
@@ -969,6 +979,16 @@ function Unlocked({
                   </div>
                 </div>
                 <div className="v-detail" spellCheck={false}>
+                  <button
+                    type="button"
+                    className="v-back"
+                    onClick={() => {
+                      toggle(-1);
+                      setEditing(false);
+                    }}
+                  >
+                    العودة إلى القائمة
+                  </button>
                   <input
                     autoComplete="off"
                     ref={title}
