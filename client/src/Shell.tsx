@@ -118,7 +118,31 @@ const currencies = Array.from(
 );
 const money = new Intl.DisplayNames(["ar-MA"], { type: "currency" });
 
-function Preferences({ data: { settings: p }, access }: Props) {
+function Preferences({ data, access }: Props) {
+  const p = data.settings;
+  const [storage, setStorage] = useState<{
+    used: number;
+    capacity: number;
+    available: number;
+  }>();
+  const bytes = (n: number) =>
+    new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(
+      n >= 1e9 ? n / 1e9 : n / 1e6,
+    ) + (n >= 1e9 ? " GB" : " MB");
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch("/api/vault/usage", {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (res.ok) setStorage(await res.json());
+      })
+      .catch(() => {
+        /* Storage is optional on hosts without a configured directory. */
+      });
+    return () => controller.abort();
+  }, []);
   return (
     <section className="preferences">
       <h2>الوقت والعرض</h2>
@@ -131,7 +155,9 @@ function Preferences({ data: { settings: p }, access }: Props) {
           onChange={(e) => void access.save({ ...p, timeZone: e.target.value })}
         >
           {Array.from(new Set([...zones, p.timeZone])).map((zone) => (
-            <option key={zone}>{zone}</option>
+            <option key={zone} value={zone}>
+              {zone === "Africa/Casablanca" ? "توقيت المغرب" : zone}
+            </option>
           ))}
         </select>
       </label>
@@ -165,8 +191,30 @@ function Preferences({ data: { settings: p }, access }: Props) {
           ))}
         </select>
       </label>
+      <div className="session-row">
+        <span>إدارة السنوات</span>
+        <YearPicker access={access} data={data} />
+      </div>
       <InstallApp />
       <NotificationSettings />
+      {storage && (
+        <section className="storage">
+          <h2>التخزين الخاص</h2>
+          <div>
+            <bdi dir="ltr">
+              {bytes(storage.used)} / {bytes(storage.capacity)}
+            </bdi>
+            <span>
+              المتاح تقديريًا <bdi dir="ltr">{bytes(storage.available)}</bdi>
+            </span>
+          </div>
+          <meter
+            aria-label="المساحة المستخدمة"
+            max={storage.capacity}
+            value={storage.used}
+          />
+        </section>
+      )}
       <h2>الجلسة</h2>
       <div className="session-row">
         <SystemStatus />
@@ -291,13 +339,16 @@ export function Shell(props: Props) {
             </a>
           ))}
         </nav>
-        <div className="exit">
-          <SignOut access={access} />
-        </div>
+        {id !== "settings" && (
+          <div className="exit">
+            <SignOut access={access} />
+          </div>
+        )}
       </aside>
       <SearchNavigation.Provider value={{ target: visit.target, jump }}>
         <main className="content">
           <header>
+            <Brand />
             <h1 id="page-title" tabIndex={-1}>
               {title}
             </h1>
@@ -305,7 +356,17 @@ export function Shell(props: Props) {
               <Arrows stack={stack} disabled={access.busy} done={changed} />
               <SearchButton />
               <Center key={updates.inbox} />
-              {id !== "vault" && <YearPicker {...props} />}
+              <a
+                href="#settings"
+                className="mobile-settings"
+                aria-label="الإعدادات"
+                aria-current={id === "settings" ? "page" : undefined}
+              >
+                <Settings2 size={21} />
+              </a>
+            </div>
+            <div className="year-slot">
+              {id !== "vault" && id !== "settings" && <YearPicker {...props} />}
             </div>
           </header>
           <div className="feedback" role="status">

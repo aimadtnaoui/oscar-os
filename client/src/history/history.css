@@ -6,28 +6,15 @@
 .undo-pair button {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 42px;
+  width: var(--tap);
+  height: var(--tap);
   padding: 0;
   color: var(--gold);
   background: transparent;
   border: 0;
 }
 .undo-pair button:disabled {
-  color: #7c7c7c;
+  color: var(--quiet);
   opacity: 1;
   cursor: default;
-}
-@media (max-width: 540px) {
-  .content header:has(.undo-pair) {
-    gap: 4px;
-    flex-wrap: wrap;
-  }
-  .notice-controls:has(.undo-pair) {
-    gap: 2px;
-    margin-inline-start: auto;
-  }
-  .undo-pair button {
-    width: 31px;
-  }
 }

@@ -1,7 +1,7 @@
 import { general } from "../history/engine";
 import { replay } from "../history/request";
 import type { InboxEdit } from "../../../shared/notifications";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Bell, CheckCheck, Trash2, X, Settings2 } from "lucide-react";
 import {
   destinations,
@@ -11,6 +11,10 @@ import {
 import { localTime, notify, message } from "./api";
 import "./notifications.css";
 
+const dayLabel = new Intl.DateTimeFormat("ar-MA", {
+  timeZone: "Africa/Casablanca",
+  dateStyle: "long",
+});
 function Panel({
   close,
   update,
@@ -141,34 +145,41 @@ function Panel({
       ) : !data.items.length ? (
         <p className="notice-empty">لا توجد إشعارات بعد.</p>
       ) : null}
-      {data?.items.map((n) => (
-        <article key={n.id} className={n.seen ? "seen" : "unseen"}>
-          <a
-            className="notice-link"
-            href={destinations[n.category]}
-            onClick={(e) => {
-              if (busy || e.defaultPrevented) {
-                e.preventDefault();
-                return;
-              }
-              if (!n.seen) void change("read", n.id);
-              close();
-            }}
-          >
-            <b>{labels[n.category]}</b>
-            <span>{n.detail}</span>
-            <small>
-              {localTime(n.created)} · {n.seen ? "مقروء" : "غير مقروء"}
-            </small>
-          </a>
-          <button
-            disabled={busy}
-            aria-label={"حذف إشعار " + labels[n.category]}
-            onClick={() => void change("remove", n.id)}
-          >
-            <Trash2 size={16} />
-          </button>
-        </article>
+      {data?.items.map((n, i) => (
+        <Fragment key={n.id}>
+          {(!i ||
+            dayLabel.format(data.items[i - 1]!.created) !==
+              dayLabel.format(n.created)) && (
+            <h3>{dayLabel.format(n.created)}</h3>
+          )}
+          <article key={n.id} className={n.seen ? "seen" : "unseen"}>
+            <a
+              className="notice-link"
+              href={destinations[n.category]}
+              onClick={(e) => {
+                if (busy || e.defaultPrevented) {
+                  e.preventDefault();
+                  return;
+                }
+                if (!n.seen) void change("read", n.id);
+                close();
+              }}
+            >
+              <b>{labels[n.category]}</b>
+              <span>{n.detail}</span>
+              <small>
+                {localTime(n.created)} · {n.seen ? "مقروء" : "غير مقروء"}
+              </small>
+            </a>
+            <button
+              disabled={busy}
+              aria-label={"حذف إشعار " + labels[n.category]}
+              onClick={() => void change("remove", n.id)}
+            >
+              <Trash2 size={16} />
+            </button>
+          </article>
+        </Fragment>
       ))}
       {data?.more && data.items.length > 0 && (
         <button

@@ -72,12 +72,18 @@ test("signs in the owner, persists settings on another device and preserves past
       await mobile.locator("button[type=submit]").click();
       await expect(mobile.getByLabel("عملة العرض")).toHaveValue("EUR");
       await expect(mobile.getByLabel("المنطقة الزمنية")).toHaveValue("UTC");
-      for (const width of [320, 390, 800, 1024, 1440]) {
+      for (const width of [320, 360, 390, 768, 800, 1024, 1440, 1920]) {
         await mobile.setViewportSize({ width, height: 760 });
         const links = mobile.getByRole("navigation").getByRole("link");
-        await expect(links).toHaveCount(7);
+        await expect(links).toHaveCount(width <= 880 ? 6 : 7);
+        await expect(mobile.locator(".undo-pair button")).toHaveCount(2);
+        for (const arrow of await mobile.locator(".undo-pair button").all())
+          await expect(arrow).toBeVisible();
         await expect(mobile.locator('nav a[href="#evolution"]')).toHaveCount(1);
-        for (const link of await links.all()) {
+        const targets = await links.all();
+        if (width <= 880)
+          targets.push(mobile.getByRole("link", { name: "الإعدادات" }));
+        for (const link of targets) {
           await link.click();
           await expect(mobile.locator("h1")).toHaveText(
             (await link.getAttribute("aria-label"))!,

@@ -263,23 +263,31 @@ function General({ close }: { close: () => void }) {
           "لا توجد نتائج."
         ) : (
           <>
-            {hits.map((hit) => (
-              <Result
-                key={hit.section + hit.id + hit.year}
-                title={hit.title}
-                excerpt={hit.excerpt}
-                label={
-                  sections[hit.section] + (hit.year ? " · " + hit.year : "")
-                }
-                onClick={() => {
-                  close();
-                  jump({
-                    id: hit.id,
-                    section: hit.section,
-                    ...(hit.year ? { year: hit.year } : {}),
-                  });
-                }}
-              />
+            {[...new Set(hits.map((hit) => hit.section))].map((group) => (
+              <section key={group} className="find-group">
+                <h3>{sections[group]}</h3>
+                {hits
+                  .filter((hit) => hit.section === group)
+                  .map((hit) => (
+                    <Result
+                      key={hit.section + hit.id + hit.year}
+                      title={hit.title}
+                      excerpt={hit.excerpt}
+                      label={
+                        sections[hit.section] +
+                        (hit.year ? " · " + hit.year : "")
+                      }
+                      onClick={() => {
+                        close();
+                        jump({
+                          id: hit.id,
+                          section: hit.section,
+                          ...(hit.year ? { year: hit.year } : {}),
+                        });
+                      }}
+                    />
+                  ))}
+              </section>
             ))}
             {hits.length === limit && (
               <small>
