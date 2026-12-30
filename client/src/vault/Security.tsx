@@ -1,3 +1,5 @@
+import { useHold, usePrivateTimeline } from "../history/controls";
+import { Blocked, conflict, type Step } from "../history/engine";
 import { SearchDialog, Result } from "../search/Search";
 import { localSearch } from "../search/local";
 import {
@@ -48,6 +50,7 @@ type Item = z.infer<typeof schema> & {
   id: string;
   revision: number;
   trashed: boolean;
+  envelope?: Of<"secret">;
 };
 const fileIds = (item?: Item) => item?.files.map((f) => f.id) ?? [];
 const cleanupWarning =
@@ -65,6 +68,36 @@ function blank(): Item {
     files: [],
   };
 }
+type Action = { id: string; target: Of<"secret"> | "trash" | "restore" };
+type Execute = (
+  action: Action,
+  revision: number,
+  request: string,
+) => Promise<number>;
+// Only ciphertext, opaque IDs and movement instructions enter the private
+// history. The current unlocked editor supplies access through a revocable ref.
+function privateStep(
+  ref: { current: Execute | null },
+  id: string,
+  before: number,
+  after: number,
+  back: Action["target"],
+  forward: Action["target"],
+): Step {
+  return {
+    scope: id,
+    before,
+    after,
+    async run(redo, revision, request) {
+      if (!ref.current) throw new Blocked(conflict);
+      return ref.current(
+        { id, target: redo ? forward : back },
+        revision,
+        request,
+      );
+    },
+  };
+}
 const idle = 300000;
 async function saveEnvelope(
   doc: Of<"secret">,
@@ -72,6 +105,7 @@ async function saveEnvelope(
   signal: AbortSignal,
   authorization: string,
   links: SecretLinks,
+  request: string = crypto.randomUUID(),
 ) {
   if (!documentSchema.safeParse(doc).success)
     throw new Problem("تجاوز العنصر حد الحفظ المشفّر. قلّل طول الحقول.");
@@ -86,7 +120,7 @@ async function saveEnvelope(
     body: JSON.stringify({
       doc,
       links,
-      request: crypto.randomUUID(),
+      request,
       revision,
     }),
   });
@@ -125,6 +159,7 @@ async function readItems(
         items.push({
           ...schema.parse(await decryptItem(master, doc)),
           id: doc.id,
+          envelope: doc,
           trashed,
           revision,
         });
@@ -469,6 +504,81 @@ function Unlocked({
       if (!signal.aborted) work("");
     }
   }
+  const stack = usePrivateTimeline(lifetime.signal, authorization);
+  useHold(changed || !!busy || !!settings || !!confirmation, stack);
+  const executor = useRef<Execute | null>(null);
+  useLayoutEffect(() => {
+    executor.current = async ({ id, target }, revision, request) => {
+      const signal = lifetime.signal;
+      signal.throwIfAborted();
+      const current = entries.find((t) => t.id === id);
+      if (!current || current.revision !== revision)
+        throw new Blocked(conflict);
+      let next: Item;
+      try {
+        if (typeof target === "string") {
+          const response = await api("/security/items", {
+            method: "POST",
+            signal,
+            headers: {
+              "X-Oscar": "1",
+              "Content-Type": "application/json",
+              Authorization: authorization,
+            },
+            body: JSON.stringify({
+              id,
+              action: target,
+              revision,
+              request,
+              files: target === "trash" ? fileIds(current) : [],
+            }),
+          });
+          next = {
+            ...current,
+            revision: (await response.json()).revision,
+            trashed: target === "trash",
+          };
+        } else {
+          const clear = schema.parse(await decryptItem(master, target));
+          signal.throwIfAborted();
+          const saved = await saveEnvelope(
+            target,
+            revision,
+            signal,
+            authorization,
+            {
+              before: fileIds(current),
+              after: clear.files.map((f) => f.id),
+              discard: [],
+            },
+            request,
+          );
+          next = {
+            ...clear,
+            id,
+            revision: saved.revision,
+            envelope: target,
+            trashed: false,
+          };
+        }
+      } catch (e) {
+        if (e instanceof Problem)
+          throw new Blocked(e.status === 409 ? conflict : message(e));
+        throw e;
+      }
+      signal.throwIfAborted();
+      const list = [next, ...entries.filter((t) => t.id !== id)];
+      set(list);
+      showBin(next.trashed);
+      filter("");
+      choose("");
+      openDraft(list.find((t) => !t.trashed) ?? blank());
+      return next.revision;
+    };
+    return () => {
+      executor.current = null;
+    };
+  });
   async function save(signal: AbortSignal) {
     const { id, revision, title, folder, category, fields, files } = draft;
     const envelope = await encryptItem(master, id, {
@@ -485,7 +595,17 @@ function Unlocked({
       discard,
     });
     signal.throwIfAborted();
-    const savedDraft = { ...draft, revision: row.revision };
+    stack.begin()(
+      privateStep(
+        executor,
+        id,
+        revision,
+        row.revision,
+        original?.envelope ?? "trash",
+        original ? envelope : "restore",
+      ),
+    );
+    const savedDraft = { ...draft, revision: row.revision, envelope };
     edit(savedDraft);
     set([savedDraft, ...entries.filter((x) => x.id !== id)]);
     if (folder !== original?.folder) filter("");
@@ -521,6 +641,18 @@ function Unlocked({
       });
       const { revision, cleanupPending } = await response.json();
       signal.throwIfAborted();
+      if (action === "purge") stack.forget(item.id);
+      else
+        stack.begin()(
+          privateStep(
+            executor,
+            item.id,
+            item.revision,
+            revision,
+            action === "trash" ? "restore" : "trash",
+            action,
+          ),
+        );
       const others = entries.filter((x) => x.id !== item.id);
       const updated = { ...item, revision, trashed: action === "trash" };
       set(action === "purge" ? others : [updated, ...others]);
@@ -552,8 +684,8 @@ function Unlocked({
       title: "حذف المرفق",
       body: (
         <p>
-          سيُحذف المرفق «{f.name}» نهائيًا عند الضغط على «تشفير وحفظ». لن ينتقل
-          إلى سلة المحذوفات.
+          سيُزال المرفق «{f.name}» عند الحفظ. يمكنك التراجع عن إزالة مرفق محفوظ
+          ما دامت الخزنة مفتوحة وسجل التراجع متاحًا، لمدة أقصاها 24 ساعة.
         </p>
       ),
       action: "إزالة المرفق",

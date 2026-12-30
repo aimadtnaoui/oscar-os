@@ -1,3 +1,4 @@
+import { useHold } from "../history/controls";
 import { useTarget } from "../search/navigation";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -388,6 +389,7 @@ export function Annual({
   const selected = target?.year === year ? target.id : undefined;
   const [goalId, setGoalId] = useState<string | undefined>(selected);
   const [draft, setDraft] = useState<Draft>();
+  useHold(!!draft);
   const [viewId, setView] = useState<string | undefined>(selected);
   const view = api.book?.entries.find((e) => e.id === viewId && !isGoal(e));
   const [history, setHistory] = useState<Entry>();

@@ -15,7 +15,7 @@ export async function reconcile(
   requireVault(revision > 0 || !before.length);
   requireVault(discard.every((f) => !previous.has(f) && !keep.has(f)));
   const [linked] = await c.execute<RowDataPacket[]>(
-    "SELECT file_id FROM vault_sealed_links WHERE item_id=? AND phase='linked' FOR UPDATE",
+    "SELECT l.file_id FROM vault_sealed_links l LEFT JOIN vault_attachment_holds h ON h.file_id=l.file_id WHERE l.item_id=? AND l.phase='linked' AND h.expires_at IS NULL FOR UPDATE",
     [id],
   );
   requireVault(
@@ -25,8 +25,8 @@ export async function reconcile(
   const ids = [...new Set([...before, ...after, ...discard])];
   if (!ids.length) return;
   const [rows] = await c.execute<RowDataPacket[]>(
-    `SELECT f.file_id,l.item_id,l.phase
- FROM vault_files f LEFT JOIN vault_sealed_links l ON l.file_id=f.file_id
+    `SELECT f.file_id,l.item_id,l.phase,h.expires_at,h.expires_at>UTC_TIMESTAMP(6) restorable
+ FROM vault_files f LEFT JOIN vault_sealed_links l ON l.file_id=f.file_id LEFT JOIN vault_attachment_holds h ON h.file_id=f.file_id
  WHERE f.media='sealed' AND f.file_id IN (${ids.map(() => "?").join(",")}) FOR UPDATE`,
     ids,
   );
@@ -39,16 +39,38 @@ export async function reconcile(
       requireVault(previous.has(file) && !linked.length, 409);
       await c.execute(
         "INSERT INTO vault_sealed_links(file_id,item_id,phase) VALUES(?,?,?)",
-        [file, id, keep.has(file) ? "linked" : "removing"],
+        [file, id, "linked"],
+      );
+    } else if (row.expires_at) {
+      // Only the same item may reclaim a detached opaque file, under the
+      // same locks that decide expiry. Never revive a removal in progress.
+      requireVault(
+        row.item_id === id &&
+          row.phase === "linked" &&
+          Number(row.restorable) === 1 &&
+          keep.has(file) &&
+          !previous.has(file),
+        409,
+      );
+      await c.execute(
+        "UPDATE vault_attachment_holds SET expires_at=NULL WHERE file_id=?",
+        [file],
       );
       continue;
+    } else
+      requireVault(
+        row.item_id === id &&
+          row.phase === (previous.has(file) ? "linked" : "staged"),
+        409,
+      );
+    if (previous.has(file)) {
+      if (!keep.has(file))
+        await c.execute(
+          "INSERT INTO vault_attachment_holds(file_id,expires_at) VALUES(?,UTC_TIMESTAMP(6)+INTERVAL 24 HOUR) ON DUPLICATE KEY UPDATE expires_at=UTC_TIMESTAMP(6)+INTERVAL 24 HOUR",
+          [file],
+        );
+      continue;
     }
-    requireVault(
-      row.item_id === id &&
-        row.phase === (previous.has(file) ? "linked" : "staged"),
-      409,
-    );
-    if (row.phase === "linked" && keep.has(file)) continue;
     await c.execute("UPDATE vault_sealed_links SET phase=? WHERE file_id=?", [
       keep.has(file) ? "linked" : "removing",
       file,
@@ -59,6 +81,8 @@ export async function reconcile(
 // Never infer abandonment from an absent link: all pre-0015 files lack one.
 // A failed item save can be retried with the same upload during the grace period.
 export async function expireStaged(c: PoolConnection) {
+  await c.execute(`UPDATE vault_sealed_links l JOIN vault_attachment_holds h ON h.file_id=l.file_id
+ SET l.phase='removing' WHERE l.phase='linked' AND h.expires_at<=UTC_TIMESTAMP(6)`);
   await c.execute(`UPDATE vault_sealed_links l JOIN vault_files f ON f.file_id=l.file_id
  SET l.phase='removing'
  WHERE l.phase='staged' AND f.media IN ('sealed','uploading')
@@ -68,7 +92,11 @@ export async function expireStaged(c: PoolConnection) {
 type Read = <T>(work: (c: PoolConnection) => Promise<T>) => Promise<T>;
 // Pending files are already inaccessible. Never unlink on an unconfirmed
 // transaction. Retry interrupted cleanup on subsequent SECURITY writes.
-export async function cleanRemoved(read: Read, root?: string) {
+export async function cleanRemoved(
+  read: Read,
+  root?: string,
+  oneBatch = false,
+) {
   let freed = false;
   try {
     let pending = false,
@@ -102,7 +130,8 @@ export async function cleanRemoved(read: Read, root?: string) {
         );
       if (removed.length !== rows.length) pending = true;
       if (removed.length) freed = true;
-      if (rows.length < 128) return { cleanupPending: pending, freed };
+      if (oneBatch || rows.length < 128)
+        return { cleanupPending: pending, freed };
       cursor = rows.at(-1)!.file_id;
     }
   } catch {

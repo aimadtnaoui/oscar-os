@@ -1,3 +1,5 @@
+import { general } from "../history/engine";
+import { replay } from "../history/request";
 import { useState, useEffect, useCallback, useRef } from "react";
 import {
   snapshot,
@@ -18,6 +20,7 @@ export function useJournal(year: number, refresh: () => Promise<void>) {
   const sync = useCallback(
     async (write?: { current: Journal; change: Change }) => {
       if (writing.current) return false;
+      const finish = write ? general.begin() : undefined;
       const id = ++serial.current;
       if (write) {
         writing.current = true;
@@ -61,6 +64,24 @@ export function useJournal(year: number, refresh: () => Promise<void>) {
         if (!r.ok) throw new Error();
         const latest = snapshot.parse(await r.json());
         if (write && !conflict) {
+          const { receipt: reverse, today, revision: after } = latest;
+          if (reverse)
+            finish?.({
+              scope: "habits",
+              before: write.current.revision,
+              after,
+              async run(redo, revision) {
+                return (
+                  await replay<Journal>("discipline", {
+                    year,
+                    revision,
+                    today,
+                    reverse,
+                    redo,
+                  })
+                ).revision;
+              },
+            });
           if (channel.current) channel.current.postMessage("change");
           else if ("BroadcastChannel" in window) {
             // A navigation may have unmounted the writer while the transaction committed.
@@ -86,6 +107,7 @@ export function useJournal(year: number, refresh: () => Promise<void>) {
         }
         return false;
       } finally {
+        finish?.();
         if (write) {
           writing.current = false;
           setBusy(false);

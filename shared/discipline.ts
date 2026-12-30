@@ -31,11 +31,27 @@ const command = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("mark"), id, day: date, done: z.boolean() }),
 ]);
 const year = z.int().min(firstYear).max(9999);
+const priorVersion = z.strictObject({ from: date, ...details });
+const inverse = z.strictObject({
+  id,
+  change: command,
+  previous: z.array(priorVersion).max(2),
+});
+const ticket = z.strictObject({ inverse, signature: z.string().length(64) });
+export type HabitInverse = z.infer<typeof inverse>;
 export const disciplineRequest = z.union([
   z.strictObject({ year }),
+  z.strictObject({
+    year,
+    today: date,
+    revision: id,
+    reverse: ticket,
+    redo: z.boolean(),
+  }),
   z.strictObject({ year, today: date, revision: id, change: command }),
 ]);
 export const snapshot = z.strictObject({
+  receipt: ticket.optional(),
   year,
   today: date,
   untilTomorrowMs: z.int().positive(),

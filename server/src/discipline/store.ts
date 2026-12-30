@@ -1,3 +1,5 @@
+import { receipt, issued } from "../history.js";
+import type { HabitInverse } from "../../../shared/discipline.js";
 import { and, between, desc, eq, gt, sql } from "drizzle-orm";
 import type { MySql2Database } from "drizzle-orm/mysql2";
 import {
@@ -59,7 +61,7 @@ export async function loadHabits(
     )
     .orderBy(days.day);
   for (const mark of marks) list.get(mark.habitId)!.done.push(mark.day);
-  return [...list.values()];
+  return [...list.values()].filter((h) => !h.last || h.last >= h.start);
 }
 
 async function add(
@@ -147,6 +149,63 @@ async function revision(db: MySql2Database) {
   return latest?.id;
 }
 
+function original(h: Habit | undefined, today: string) {
+  if (!h) return [];
+  const first = h.start > today ? h.start : today;
+  const dates = first > today ? [first] : [first, shift(first, 1)];
+  return dates.map((from) => {
+    const { name, mask } = versionAt(h, from);
+    return { from, name, mask };
+  });
+}
+async function reverseHabit(
+  tx: MySql2Database,
+  list: Habit[],
+  year: number,
+  today: string,
+  op: HabitInverse,
+  redo: boolean,
+) {
+  const { change: c, id: habitId } = op;
+  if (c.kind === "mark")
+    return apply(tx, list, year, today, {
+      ...c,
+      done: redo ? c.done : !c.done,
+    });
+  if (c.kind === "edit") {
+    if (redo) return apply(tx, list, year, today, c);
+    for (const v of op.previous)
+      await tx.insert(versions).values({ habitId, ...v });
+    await tx.insert(history).values({ habitId, day: today, operation: "edit" });
+    return;
+  }
+  // A different device may have linked the new habit to a goal without
+  // changing habit_history. Both writers hold the same owner row lock.
+  if (c.kind === "create" && !redo) {
+    const [linked] =
+      await tx.execute(sql`SELECT 1 FROM annual_entries e JOIN annual_changes c ON c.id=e.change_id
+      WHERE e.entry_type='routine' AND e.removed=0 AND JSON_UNQUOTE(JSON_EXTRACT(e.details,'$.habit'))=${String(habitId)}
+      AND NOT EXISTS (SELECT 1 FROM annual_entries n JOIN annual_changes nc ON nc.id=n.change_id
+        WHERE n.entity_key=e.entity_key AND nc.year_number=c.year_number AND n.change_id>e.change_id)
+      LIMIT 1`);
+    if (Array.isArray(linked) && linked.length) return "STALE" as const;
+  }
+  const hide = c.kind === "create" ? !redo : redo;
+  const cutoff =
+    c.kind === "create"
+      ? shift(today < firstDay ? firstDay : today, -1)
+      : today;
+  await tx
+    .update(habits)
+    .set({
+      last: hide ? cutoff : null,
+      deletedAt: hide ? sql`UTC_TIMESTAMP(6)` : null,
+    })
+    .where(eq(habits.id, habitId));
+  await tx
+    .insert(history)
+    .values({ habitId, day: today, operation: hide ? "remove" : "undo" });
+}
 export function discipline(
   database: ReturnType<typeof createDatabase>,
   key: string,
@@ -170,23 +229,58 @@ export function discipline(
         .where(eq(settings.id, 1))
         .for("update");
       const { year } = input;
-      if (owner?.activeYear !== year) return "STALE_SETTINGS" as const;
+      if (!owner || (owner.activeYear !== year && !("reverse" in input)))
+        return "STALE_SETTINGS" as const;
       const now = clock();
       const today = localDay(now);
       const previous = await revision(tx);
       let list = await loadHabits(tx, year);
-      if ("change" in input) {
-        if (input.revision !== previous || input.today !== today)
+      let ticket;
+      if ("reverse" in input) {
+        const { inverse, signature } = input.reverse;
+        if (
+          input.revision !== previous ||
+          input.today !== today ||
+          !issued(key, "habits", [year, today, inverse], signature)
+        )
           return "STALE" as const;
-        const failure = await apply(tx, list, year, today, input.change);
+        const failure = await reverseHabit(
+          tx,
+          list,
+          year,
+          today,
+          inverse,
+          input.redo,
+        );
         if (failure) return failure;
         list = await loadHabits(tx, year);
+      } else if ("change" in input) {
+        if (input.revision !== previous || input.today !== today)
+          return "STALE" as const;
+        const change = input.change;
+        const h =
+          change.kind === "create"
+            ? undefined
+            : list.find((v) => v.id === change.id);
+        const failure = await apply(tx, list, year, today, change);
+        if (failure) return failure;
+        list = await loadHabits(tx, year);
+        const inverse = {
+          id: h?.id ?? list.at(-1)!.id,
+          change,
+          previous: change.kind === "edit" ? original(h, today) : [],
+        };
+        ticket = {
+          inverse,
+          signature: receipt(key, "habits", [year, today, inverse]),
+        };
       } else if (!previous && !list.length) {
         for (const name of initial) await add(tx, today, name, everyDay);
         list = await loadHabits(tx, year);
       }
       if (!list.length) throw new Error("Missing habits");
       return snapshot.parse({
+        ...(ticket ? { receipt: ticket } : {}),
         year,
         today,
         untilTomorrowMs: untilTomorrow(now),

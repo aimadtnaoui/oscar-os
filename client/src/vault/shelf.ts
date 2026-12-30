@@ -1,3 +1,5 @@
+import { general, Blocked, conflict, type Step } from "../history/engine";
+import { section } from "../../../shared/vault";
 import {
   documentSchema,
   maxFile,
@@ -10,7 +12,14 @@ import {
   type Section,
   type Stored,
 } from "../../../shared/vault";
-export class Problem extends Error {}
+export class Problem extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
 const messages: Record<number, string> = {
   401: "انتهت جلسة المالك. سجّل الدخول مجددًا.",
   409: "تغيّر السجل في نافذة أخرى. انسخ تعديلاتك قبل إعادة التحميل.",
@@ -43,6 +52,7 @@ export async function api(path: string, init?: RequestInit) {
     throw new Problem(
       messages[response.status] ??
         "تعذّر الوصول إلى الخزانة. راجع الاتصال والتخزين.",
+      response.status,
     );
   }
   return response;
@@ -79,10 +89,64 @@ type Pending = { doc: Doc; request: string };
 const tooLarge =
   "لم يتم حفظ قصة الشهر والكولاج. تجاوز الحجم 256 KiB. النص محفوظ مؤقتًا في هذه الصفحة.";
 
+// Replay against the original record, even when its page is unmounted.
+// Carry only JSON and opaque file references; never capture the old Shelf.
+const observers = new Set<
+  (key: string, doc: Doc, row: Stored | undefined) => void
+>();
+function documentStep(before: Stored | undefined, after: Stored): Step {
+  const key = recordKey(after.doc);
+  return {
+    scope: "vault:" + key,
+    before: before?.revision ?? 0,
+    after: after.revision,
+    async run(redo, revision, request) {
+      const target = redo ? after : before;
+      const doc = target?.doc ?? after.doc;
+      try {
+        const res = await api("", {
+          method: "POST",
+          headers: { "X-Oscar": "1", "Content-Type": "application/json" },
+          body: JSON.stringify({
+            doc,
+            revision,
+            request,
+            ...(!target ? { withdraw: true } : {}),
+          }),
+        });
+        const row = await res.json();
+        observers.forEach((fn) => fn(key, doc, target ? row : undefined));
+        return row.revision;
+      } catch (e) {
+        if (e instanceof Problem && e.status === 409)
+          throw new Blocked(conflict);
+        throw e;
+      }
+    },
+  };
+}
 export class Shelf {
+  private committed = new Map<string, Stored>();
+  observe = () => {
+    const receive = (key: string, doc: Doc, row: Stored | undefined) => {
+      if (!this.loaded.has(section(doc))) return;
+      if (row) {
+        this.rows.set(key, row);
+        this.committed.set(key, row);
+      } else {
+        this.rows.delete(key);
+        this.committed.delete(key);
+      }
+      this.notify();
+    };
+    observers.add(receive);
+    return () => {
+      observers.delete(receive);
+    };
+  };
   rows = new Map<string, Stored>();
   loaded = new Set<Section>(["security"]);
-  private loading = new Set<Section>();
+  readonly loading = new Set<Section>();
   private pending = new Map<string, Pending>();
   private timer?: number;
   private writing = false;
@@ -147,6 +211,7 @@ export class Shelf {
         for (const row of result.rows) {
           const d = documentSchema.parse(row.doc);
           this.rows.set(recordKey(d), { ...row, doc: d });
+          this.committed.set(recordKey(d), row);
         }
         next = result.next;
       } while (next);
@@ -159,6 +224,8 @@ export class Shelf {
     }
   }
   change = (doc: Doc) => {
+    if (section(doc) === "security")
+      throw new Problem("يتطلب العنصر فتح الخزنة.");
     const key = recordKey(doc);
     const row = this.rows.get(key) ?? {
       revision: 0,
@@ -170,7 +237,8 @@ export class Shelf {
     clearTimeout(this.timer);
     if (doc.kind === "story" && this.saveError === tooLarge)
       this.saveError = "";
-    if (!this.saveError) this.timer = window.setTimeout(this.flush, 500);
+    if (!this.saveError && !this.dragging)
+      this.timer = window.setTimeout(this.flush, 500);
     this.notify();
   };
   private async send({ doc, request }: Pending) {
@@ -185,16 +253,29 @@ export class Shelf {
     if (!documentSchema.safeParse(doc).success)
       throw new Problem("راجع طول النص والروابط وعدد المرفقات قبل الحفظ.");
     const body = JSON.stringify({ doc, request, revision });
-    const response = await api("", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Oscar": "1" },
-      body,
-    });
-    const saved: Stored = await response.json();
-    const newer = this.pending.get(key);
-    if (newer?.request === request) this.pending.delete(key);
-    this.rows.set(key, { ...saved, doc: newer?.doc ?? saved.doc });
+    const finish = general.begin();
+    try {
+      const response = await api("", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Oscar": "1" },
+        body,
+      });
+      const saved: Stored = await response.json();
+      finish(documentStep(this.committed.get(key), saved));
+      this.committed.set(key, saved);
+      const newer = this.pending.get(key);
+      if (newer?.request === request) this.pending.delete(key);
+      this.rows.set(key, { ...saved, doc: newer?.doc ?? saved.doc });
+    } finally {
+      finish();
+    }
   }
+  dragging = false;
+  endDrag = () => {
+    if (!this.dragging) return;
+    this.dragging = false;
+    void this.flush();
+  };
   flush = async () => {
     if (this.writing || !this.pending.size) return;
     clearTimeout(this.timer);
@@ -202,7 +283,7 @@ export class Shelf {
     this.saveError = "";
     this.notify();
     try {
-      while (this.pending.size)
+      while (this.pending.size && !this.dragging)
         await this.send(this.pending.values().next().value!);
       this.saved = true;
     } catch (e) {

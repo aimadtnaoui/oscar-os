@@ -1,3 +1,5 @@
+import { Arrows, useTimeline } from "./history/controls";
+import { general } from "./history/engine";
 import { SearchButton } from "./search/Search";
 import { SearchNavigation, destination } from "./search/navigation";
 import type { Target as SearchTarget } from "../../shared/search";
@@ -190,10 +192,49 @@ function SignOut({ access }: { access: Access }) {
 export function Shell(props: Props) {
   const { access, data } = props;
   const [page, setPage] = useState(currentPage);
+  const stack = useTimeline();
+  const [updates, update] = useState({ view: 0, inbox: 0 });
+  useEffect(() => {
+    const clear = () => general.clear();
+    window.addEventListener("pagehide", clear);
+    return () => {
+      window.removeEventListener("pagehide", clear);
+      clear();
+    };
+  }, []);
   const [id, title] = page;
   const [visit, arrive] = useState<{ target?: SearchTarget; serial: number }>({
     serial: 0,
   });
+  function changed(scope: string) {
+    const ledger = scope === "annual" || scope === "habits";
+    const settings = scope === "settings";
+    const inbox = scope === "inbox";
+    if (settings) void access.refresh();
+    if (ledger || settings) {
+      if ("BroadcastChannel" in window) {
+        const c = new BroadcastChannel(
+          settings
+            ? "oscar-access"
+            : scope === "annual"
+              ? "oscar-annual"
+              : "oscar-discipline",
+        );
+        c.postMessage(
+          settings ? "refresh" : scope === "annual" ? "all" : "change",
+        );
+        c.close();
+      }
+    }
+    if (scope.startsWith("notice:"))
+      window.dispatchEvent(new Event("oscar-preferences"));
+    if (ledger || settings || scope === "evolution" || inbox) {
+      update((v) => ({
+        view: v.view + Number(!inbox),
+        inbox: v.inbox + Number(inbox),
+      }));
+    }
+  }
   async function jump(target: SearchTarget) {
     const route = destination(target.section);
     if (!route || access.busy) return;
@@ -261,20 +302,35 @@ export function Shell(props: Props) {
               {title}
             </h1>
             <div className="notice-controls">
+              <Arrows stack={stack} disabled={access.busy} done={changed} />
               <SearchButton />
-              <Center />
+              <Center key={updates.inbox} />
               {id !== "vault" && <YearPicker {...props} />}
             </div>
           </header>
           <div className="feedback" role="status">
             {access.busy ? "جارٍ الحفظ…" : access.saved ? "تم الحفظ" : ""}
           </div>
+          {stack.error && (
+            <p className="warning" role="alert">
+              {stack.error}
+            </p>
+          )}
           {access.error && (
             <p className="warning" role="alert">
               {access.error}
             </p>
           )}
-          <div key={id + visit.serial} className="view">
+          <div
+            inert={stack.running}
+            key={
+              id +
+              visit.serial +
+              ":" +
+              (id === "vault" || id === "settings" ? 0 : updates.view)
+            }
+            className="view"
+          >
             {id === "dashboard" ? (
               <Annual
                 key={data.settings.activeYear}

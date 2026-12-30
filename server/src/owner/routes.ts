@@ -1,3 +1,4 @@
+import { expireStaged, cleanRemoved } from "../vault/attachments.js";
 import { searchInput } from "../../../shared/search.js";
 import { search } from "../search/registry.js";
 import type { RowDataPacket } from "mysql2/promise";
@@ -94,7 +95,28 @@ export function ownerRoutes(access?: OwnerAccess) {
     if (!authorized(req.get("X-Oscar-Cron")))
       return reject(res, 403, "FORBIDDEN");
     if (!access) return reject(res, 503, "UNAVAILABLE");
-    res.json(await tick(access));
+    const output = await tick(access);
+    // Piggyback on the existing authenticated heartbeat. Cleanup failures
+    // remain retryable and must not make an already-sent push look failed.
+    if (root)
+      try {
+        await access.database.withSession((db, c) =>
+          db.transaction(async () => {
+            await c.execute(
+              "SELECT id FROM owner_settings WHERE id=1 FOR UPDATE",
+            );
+            await expireStaged(c);
+          }),
+        );
+        await cleanRemoved(
+          (fn) => access.database.withSession((_, c) => fn(c)),
+          root,
+          true,
+        );
+      } catch {
+        console.warn("Vault cleanup deferred");
+      }
+    res.json(output);
   });
   const root = process.env.STORAGE_ROOT;
   if (access) routes.use("/vault", vaultRoutes(access, token, root));

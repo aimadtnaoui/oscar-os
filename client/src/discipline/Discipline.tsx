@@ -1,3 +1,4 @@
+import { useHold } from "../history/controls";
 import { useTarget } from "../search/navigation";
 import { useState } from "react";
 import {
@@ -132,6 +133,7 @@ function Book({ log, data }: { log: Log; data: Journal }) {
       ? { type: "calendar", id: Number(hit.id) }
       : undefined,
   );
+  useHold(panel?.type === "edit");
   const target = habits.find((h) => h.id === panel?.id);
   const values = periods(habits, day, today);
   const visible = habits.filter((h) => status(h, day, today) !== "outside");
