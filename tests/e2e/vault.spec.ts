@@ -140,11 +140,16 @@ test("vault upgrade, private books, standalone collections and browser-only secr
       .setInputFiles({ name: "test.png", mimeType: "image/png", buffer: png });
     await expect(page.locator(".v-layer img")).toBeVisible();
     await saved();
-    const stories: Stored[] = (
+    const records: Stored[] = (
       await (await page.request.get(api + "/moments")).json()
     ).rows;
-    const story = stories[0]!.doc;
-    if (story.kind !== "story") throw Error();
+    expect(
+      records.some(({ doc }) => doc.kind === "volume" && doc.year === 2041),
+    ).toBe(true);
+    const story = records.find(
+      ({ doc }) => doc.kind === "story" && doc.year === 2024,
+    )?.doc;
+    if (story?.kind !== "story") throw Error("Missing 2024 story");
     expect(story.story).toBe(text);
     const id = story.photos[0]!.id,
       path = join(root, "vault-v1", id);
@@ -195,8 +200,8 @@ test("vault upgrade, private books, standalone collections and browser-only secr
     });
     await page.getByLabel("خيارات الكتاب").click();
     await btn("تصدير PDF").click();
-    await page.getByLabel("خيارات الكتاب").click();
     await expect(page.locator("body")).toHaveAttribute("data-printed", "1");
+    await page.getByLabel("خيارات الكتاب").click();
     await capture("moments", 1366);
     await capture("moments-mobile", 360);
     await btn("لوحة رؤيتي").click();
