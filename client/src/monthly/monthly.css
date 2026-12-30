@@ -236,3 +236,17 @@
     font-size: 0.91rem;
   }
 }
+.mp-plot[role="slider"] {
+  margin-block: 8px;
+  cursor: crosshair;
+  touch-action: pan-y pinch-zoom;
+  outline-offset: 3px;
+}
+.mp-plot output {
+  display: block;
+  font-size: 0.9rem;
+  color: var(--gold);
+  text-align: center;
+  padding: 0 0 8px;
+  font-variant-numeric: tabular-nums;
+}

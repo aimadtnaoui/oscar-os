@@ -30,6 +30,7 @@ import { progress } from "../../../shared/annual/progress";
 import { request } from "../access";
 import { useBook } from "./useBook";
 import {
+  countLabels,
   mad,
   number,
   photoUrl,
@@ -49,13 +50,6 @@ import { Dashboard } from "./Dashboard";
 import type { Settings } from "../../../shared/workspace";
 
 type Score = ReturnType<typeof progress>;
-const countLabels: Partial<Record<Goal["mode"], string>> = {
-  members: "عضوية",
-  collection: "قطعة",
-  team: "موظف",
-  platforms: "منصة",
-  steps: "مهمة",
-};
 function showScore(g: Goal, p: Score) {
   if (p.unit === "money") return mad(p.value);
   const value = number(p.value);

@@ -35,12 +35,15 @@ export function pace(start: string, end: string, today: string) {
     Date.parse(day) - Date.parse(start) + 86400000;
   return (100 * elapsed(today)) / elapsed(end);
 }
+export function annualRange(goal: Goal, year: number) {
+  return {
+    start: year + "-01-01",
+    end: goal.deadline ?? (goal.month ? monthEnd(goal.month) : year + "-12-31"),
+  };
+}
 export function annualPace(goal: Goal, book: { year: number; today: string }) {
-  return pace(
-    book.year + "-01-01",
-    goal.deadline ?? (goal.month ? monthEnd(goal.month) : book.year + "-12-31"),
-    book.today,
-  );
+  const { start, end } = annualRange(goal, book.year);
+  return pace(start, end, book.today);
 }
 export const sources = {
   manual: "يدوي · مجموع الإنجازات المسجّلة هنا",

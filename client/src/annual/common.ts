@@ -20,6 +20,13 @@ export type Context = {
   show: Show;
   inspect: (e: Entry) => void;
 };
+export const countLabels: Partial<Record<Goal["mode"], string>> = {
+  members: "عضوية",
+  collection: "قطعة",
+  team: "موظف",
+  platforms: "منصة",
+  steps: "مهمة",
+};
 export const number = (n: bigint | number) => n.toLocaleString("en-US");
 export function units(v: string | bigint) {
   const n = BigInt(v),

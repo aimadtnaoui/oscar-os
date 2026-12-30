@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import { test } from "./annual-fixture";
 
+test.use({ hasTouch: true });
+
 test("annual pace, monthly editing and recovery through navigation, review and search", async ({
   page,
   annual: { capture },
@@ -10,30 +12,61 @@ test("annual pace, monthly editing and recovery through navigation, review and s
     page.getByRole("button", { name, exact: true });
   const drawer = page.locator(".a-drawer");
   const id = randomUUID();
-  await page
-    .locator(".a-empty input")
-    .setInputFiles({
-      name: "sample.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(
-        JSON.stringify({
-          year: 2027,
-          goals: [
-            {
-              id,
-              kind: "goal",
-              mode: "purchase",
-              name: "معدات رياضية",
-              area: "main",
-              amount: "10000",
-              art: "car",
-            },
-          ],
-        }),
-      ),
-    });
+  await page.locator(".a-empty input").setInputFiles({
+    name: "sample.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        year: 2027,
+        goals: [
+          {
+            id,
+            kind: "goal",
+            mode: "purchase",
+            name: "معدات رياضية",
+            area: "main",
+            amount: "10000",
+            art: "car",
+          },
+        ],
+      }),
+    ),
+  });
   await expect(page.locator(".a-feature .a-pace i")).toHaveCount(1);
+  const chart = drawer.locator(".mp-chart");
+  const point = chart.locator("circle").last();
+  const readout = chart.locator("output");
+  await expect(page.locator(".a-feature .mp-chart")).toHaveCount(0);
   await page.locator(".a-feature").click();
+  await expect(chart).toHaveCount(0);
+  await button("إغلاق").click();
+  await page.locator('nav a[href="#finance"]').click();
+  await button("تسجيل دخل").click();
+  await drawer.locator("[name=name]").fill("تجربة");
+  await drawer.locator("[name=amount]").fill("250");
+  await button("حفظ دخل مكتسب").click();
+  await expect(page.locator(".a-cash")).toContainText("250");
+  await page.locator('nav a[href="#goals"]').click();
+  await page.locator(".a-feature").click();
+  await button("تسجيل").click();
+  await drawer.locator("[name=amount]").fill("45.71");
+  await button("حفظ تخصيص").click();
+  await expect(chart.locator("line[stroke-dasharray]")).toHaveCount(1);
+  await point.click();
+  await expect(readout).toContainText("2027-04-15");
+  await expect(readout).toContainText("45.71 درهم");
+  await drawer.locator(".a-rows button").first().click();
+  await button("تعديل أو حذف").click();
+  await drawer.locator("[name=amount]").fill("37.89");
+  await button("حفظ التصحيح").click();
+  await point.tap();
+  await expect(readout).toContainText("37.89 درهم");
+  await capture("annual-chart", 360, 740);
+  await drawer.locator(".a-rows button").first().click();
+  await button("تعديل أو حذف").click();
+  await button("حذف السجل").click();
+  await button("تأكيد الحذف").click();
+  await expect(chart).toHaveCount(0);
   await expect(drawer.locator(".a-pace i")).toHaveCount(1);
   await button("إغلاق").click();
   await page.getByText("الأهداف الشهرية", { exact: true }).click();
@@ -49,6 +82,12 @@ test("annual pace, monthly editing and recovery through navigation, review and s
   await button("حفظ الإنجاز").click();
   await expect(drawer).toContainText("35%");
   await expect(drawer.locator(".a-pace i")).toHaveAttribute("style", /50%/);
+  await point.tap();
+  await expect(readout).toContainText("2027-04-15");
+  await expect(readout).toContainText("3.50 كم");
+  await chart.locator('[role="slider"]').press("ArrowRight");
+  await expect(readout).toContainText("2027-04-14");
+  await expect(readout).toContainText("0 كم");
   await expect(drawer.locator("tbody tr")).toHaveCount(15);
   await page.setViewportSize({ width: 360, height: 740 });
   await capture("monthly-detail", 360, 740);
@@ -60,6 +99,8 @@ test("annual pace, monthly editing and recovery through navigation, review and s
   await page.getByLabel("الإنجاز (كم)").fill("8");
   await button("حفظ الإنجاز").click();
   await expect(drawer).toContainText("80%");
+  await point.click();
+  await expect(readout).toContainText("8 كم");
   await button("إغلاق").click();
   await expect(page.locator(".mp-card")).toContainText("80%");
   await button("تراجع").click();
@@ -87,6 +128,10 @@ test("annual pace, monthly editing and recovery through navigation, review and s
   await page.getByLabel("كلمة البحث").fill("درس تجريبي");
   await page.locator(".find-result").click();
   await expect(page.getByLabel("الدروس المستفادة")).toHaveValue("درس تجريبي");
+  const finalRefresh = page.waitForResponse((r) =>
+    r.url().endsWith("/api/monthly"),
+  );
   await button("إغلاق").click();
+  expect((await finalRefresh).status()).toBe(200);
   await expect(page.locator(".mp-card")).toContainText("80%");
 });

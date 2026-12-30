@@ -123,15 +123,17 @@ export function Monthly() {
       if (document.visibilityState === "visible") update();
     };
     document.addEventListener("visibilitychange", focus);
-    const channel =
+    const channels =
       "BroadcastChannel" in window
-        ? new BroadcastChannel("oscar-monthly")
-        : undefined;
-    if (channel) channel.onmessage = update;
+        ? ["oscar-monthly", "oscar-annual", "oscar-discipline"].map(
+            (name) => new BroadcastChannel(name),
+          )
+        : [];
+    for (const channel of channels) channel.onmessage = update;
     return () => {
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", focus);
-      channel?.close();
+      for (const channel of channels) channel.close();
     };
   }, [data, pending, open]);
   if (!data)
