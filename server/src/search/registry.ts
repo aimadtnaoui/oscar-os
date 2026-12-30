@@ -1,3 +1,4 @@
+import { decodePlan } from "../monthly/store.js";
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { kinds, type Kind, type Entry } from "../../../shared/annual/model.js";
 import type { Of } from "../../../shared/vault.js";
@@ -33,8 +34,9 @@ async function scan(
   values: (number | string)[],
   read: (row: RowDataPacket) => void,
   order?: "e.change_id" | "created_at",
+  batch = 256,
 ) {
-  const size = order === "created_at" ? 16 : 256;
+  const size = order === "created_at" ? 16 : batch;
   let position: number | string = order === "created_at" ? "1000-01-01" : 0;
   let cursor = "";
   const by = order ? order + ",search_id" : "search_id";
@@ -286,7 +288,43 @@ function library(section: Library): Adapter {
     },
   };
 }
+const monthly: Adapter = {
+  sections: ["monthly"],
+  run(ctx) {
+    const year = ctx.input.year;
+    return scan(
+      ctx,
+      "SELECT month_key AS search_id,payload FROM monthly_plans WHERE " +
+        (year ? "month_key BETWEEN ? AND ? AND " : "") +
+        "month_key>?",
+      year ? [year + "-01", year + "-12"] : [],
+      (r) => {
+        const month: string = r.search_id,
+          plan = decodePlan(r.payload);
+        const target = (key: string): Target => ({
+          section: "monthly",
+          year: +month.slice(0, 4),
+          id: month + "/" + key,
+        });
+        for (const g of plan.goals)
+          ctx.add(target(g.id), {
+            title: g.title,
+            text: text(month, g.unit, ...g.logs.map((l) => l.note)),
+          });
+        const v = plan.review;
+        if (v)
+          ctx.add(target("review"), {
+            title: "مراجعة " + month,
+            text: text(v.achievements, v.reasons, v.lessons, v.improvements),
+          });
+      },
+      undefined,
+      12,
+    );
+  },
+};
 export const registry: Adapter[] = [
+  monthly,
   annual,
   habits,
   reminders,

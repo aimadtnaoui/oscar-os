@@ -800,3 +800,20 @@ html:has(.a-drawer[open]) {
     font-size: 0.98rem;
   }
 }
+
+.a-bar .a-pace {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  direction: rtl;
+}
+.a-pace i {
+  position: absolute;
+  top: 50%;
+  transform: translate(50%, -50%);
+  width: 2px;
+  height: 13px;
+  border-radius: 2px;
+  background: #fff;
+  pointer-events: none;
+}

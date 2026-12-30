@@ -1,3 +1,5 @@
+import { monthlyInput } from "../../../shared/monthly.js";
+import { monthly } from "../monthly/store.js";
 import { expireStaged, cleanRemoved } from "../vault/attachments.js";
 import { searchInput } from "../../../shared/search.js";
 import { search } from "../search/registry.js";
@@ -151,6 +153,7 @@ export function ownerRoutes(access?: OwnerAccess) {
       "/years",
       "/discipline",
       "/annual",
+      "/monthly",
       "/evolution",
       "/notifications",
       "/search",
@@ -278,6 +281,24 @@ export function ownerRoutes(access?: OwnerAccess) {
     res.json(result);
   });
 
+  routes.post("/monthly", async (req, res) => {
+    const key = token(req);
+    if (!key || !access) return reject(res, 401, "AUTH_REQUIRED");
+    const parsed = monthlyInput.safeParse(req.body);
+    if (!parsed.success) return invalid(res);
+    try {
+      const result = await monthly(access, key, parsed.data);
+      if (result === "auth") return reject(res, 401, "AUTH_REQUIRED");
+      if (result === "conflict") return reject(res, 409, result);
+      journalResponse(req, res, result);
+    } catch (error) {
+      if (error instanceof Rule) {
+        res.status(422).json({ message: error.message });
+        return;
+      }
+      throw error;
+    }
+  });
   routes.post("/annual", async (req, res) => {
     const key = token(req);
     if (!key || !access) return reject(res, 401, "AUTH_REQUIRED");

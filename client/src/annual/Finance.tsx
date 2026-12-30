@@ -1,3 +1,4 @@
+import { annualPace } from "../../../shared/monthly";
 import { useState } from "react";
 import {
   ArrowDownLeft,
@@ -436,7 +437,12 @@ export function Finance({
                   <span>
                     الهدف السنوي · <bdi>{mad(target)}</bdi>
                   </span>
-                  <Bar percent={rate(totals.cash, target)} />
+                  <Bar
+                    pace={
+                      isGoal(goal) ? annualPace(goal, context.book) : undefined
+                    }
+                    percent={rate(totals.cash, target)}
+                  />
                   <small>
                     {totals.cash >= target ? (
                       "بلغت الرصيد المستهدف"

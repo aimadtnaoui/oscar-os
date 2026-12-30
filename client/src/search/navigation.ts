@@ -3,6 +3,7 @@ import type { Section, Target } from "../../../shared/search";
 
 const routes = {
   goals: "goals",
+  monthly: "goals",
   finance: "finance",
   debts: "finance",
   habits: "discipline",

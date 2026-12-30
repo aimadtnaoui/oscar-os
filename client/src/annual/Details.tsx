@@ -1,3 +1,4 @@
+import { annualPace } from "../../../shared/monthly";
 import { GoalImage } from "./GoalImage";
 import { nextSession } from "../../../shared/annual/dashboard";
 import { useState } from "react";
@@ -25,11 +26,24 @@ import { request } from "../access";
 import { mad, photoUrl, units, number, type Context } from "./common";
 import { Rows, Breakdown } from "./Rows";
 
-export function Bar({ percent }: { percent: number | null }) {
+export function Bar({
+  percent,
+  pace,
+}: {
+  percent: number | null;
+  pace?: number | undefined;
+}) {
   if (percent === null) return null;
   return (
     <div className="a-bar">
-      <progress aria-label="التقدم" value={percent} max={100} />
+      {pace === undefined ? (
+        <progress aria-label="التقدم" value={percent} max={100} />
+      ) : (
+        <span className="a-pace">
+          <progress aria-label="التقدم" value={percent} max={100} />
+          <i aria-hidden="true" style={{ right: pace + "%" }} />
+        </span>
+      )}
       <bdi>{percent}%</bdi>
     </div>
   );
@@ -77,7 +91,7 @@ export function Summary({
       {g.mode === "purchase" && p.done && p.percent !== null && (
         <p>نسبة الثمن من الميزانية</p>
       )}
-      <Bar percent={p.percent} />
+      <Bar pace={annualPace(g, context.book)} percent={p.percent} />
     </div>
   );
 }

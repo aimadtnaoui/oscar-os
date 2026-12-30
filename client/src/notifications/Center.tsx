@@ -155,7 +155,15 @@ function Panel({
           <article key={n.id} className={n.seen ? "seen" : "unseen"}>
             <a
               className="notice-link"
-              href={destinations[n.category]}
+              href={
+                (n.category === "review" || n.category === "planning") &&
+                /\d{4}-\d{2}$/.test(n.detail)
+                  ? destinations[n.category] +
+                    "/" +
+                    n.detail.slice(-7) +
+                    (n.category === "review" ? "/review" : "")
+                  : destinations[n.category]
+              }
               onClick={(e) => {
                 if (busy || e.defaultPrevented) {
                   e.preventDefault();

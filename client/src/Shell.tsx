@@ -1,3 +1,4 @@
+import { Monthly } from "./monthly/Monthly";
 import { Arrows, useTimeline } from "./history/controls";
 import { general } from "./history/engine";
 import { SearchButton } from "./search/Search";
@@ -251,6 +252,7 @@ export function Shell(props: Props) {
     };
   }, []);
   const [id, title] = page;
+  const monthly = id === "goals" && location.hash.split("/")[1] === "monthly";
   const [visit, arrive] = useState<{ target?: SearchTarget; serial: number }>({
     serial: 0,
   });
@@ -276,7 +278,13 @@ export function Shell(props: Props) {
     }
     if (scope.startsWith("notice:"))
       window.dispatchEvent(new Event("oscar-preferences"));
-    if (ledger || settings || scope === "evolution" || inbox) {
+    if (
+      ledger ||
+      settings ||
+      scope === "evolution" ||
+      scope.startsWith("monthly:") ||
+      inbox
+    ) {
       update((v) => ({
         view: v.view + Number(!inbox),
         inbox: v.inbox + Number(inbox),
@@ -286,6 +294,13 @@ export function Shell(props: Props) {
   async function jump(target: SearchTarget) {
     const route = destination(target.section);
     if (!route || access.busy) return;
+    if (target.section === "monthly") {
+      history.pushState(null, "", "#goals/monthly/" + target.id.split("/")[0]);
+      setPage(currentPage());
+      arrive((v) => ({ target, serial: v.serial + 1 }));
+      window.scrollTo(0, 0);
+      return;
+    }
     // Annual endpoints enforce the active year. Switch through the same
     // revision-checked action as the year picker, only on explicit navigation.
     if (
@@ -366,7 +381,9 @@ export function Shell(props: Props) {
               </a>
             </div>
             <div className="year-slot">
-              {id !== "vault" && id !== "settings" && <YearPicker {...props} />}
+              {id !== "vault" && id !== "settings" && !monthly && (
+                <YearPicker {...props} />
+              )}
             </div>
           </header>
           <div className="feedback" role="status">
@@ -406,12 +423,38 @@ export function Shell(props: Props) {
                 refresh={access.refresh}
               />
             ) : id === "goals" || id === "finance" ? (
-              <Annual
-                key={data.settings.activeYear}
-                year={data.settings.activeYear}
-                refresh={access.refresh}
-                finance={id === "finance"}
-              />
+              <>
+                {id === "goals" && (
+                  <div
+                    role="navigation"
+                    aria-label="خطط الأهداف"
+                    className="mp-tabs"
+                  >
+                    <a
+                      href="#goals"
+                      aria-current={!monthly ? "page" : undefined}
+                    >
+                      الأهداف السنوية
+                    </a>
+                    <a
+                      href="#goals/monthly"
+                      aria-current={monthly ? "page" : undefined}
+                    >
+                      الأهداف الشهرية
+                    </a>
+                  </div>
+                )}
+                {monthly ? (
+                  <Monthly key={location.hash} />
+                ) : (
+                  <Annual
+                    key={data.settings.activeYear}
+                    year={data.settings.activeYear}
+                    refresh={access.refresh}
+                    finance={id === "finance"}
+                  />
+                )}
+              </>
             ) : id === "evolution" ? (
               <Suspense fallback="جارٍ تحميل المؤشرات…">
                 <Evolution

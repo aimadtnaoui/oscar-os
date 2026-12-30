@@ -3,6 +3,7 @@ import type { Habit } from "../../../shared/discipline.js";
 import type { Series, Point, Metrics } from "../../../shared/evolution.js";
 import type { Window, Span } from "./periods.js";
 export type Sources = {
+  plans?: Map<string, import("../../../shared/monthly.js").Plan>;
   books: Book[];
   habits: Habit[];
   window: Window;

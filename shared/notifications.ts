@@ -6,6 +6,8 @@ export const labels = {
   goal: "الأهداف",
   moments: "ذكريات الشهر",
   protein: "جلسة البروتين",
+  review: "المراجعة الشهرية",
+  planning: "خطة الشهر",
   summary: "الملخص الشهري",
   personal: "تذكير شخصي",
 };
@@ -18,6 +20,8 @@ export const destinations: Record<Category, string> = {
   goal: "#goals",
   moments: "#vault/moments",
   protein: "#goals",
+  review: "#goals/monthly",
+  planning: "#goals/monthly",
   summary: "#evolution",
   personal: "#settings/notifications",
 };
@@ -36,6 +40,8 @@ export const preferences = z.strictObject({
   goal: advance,
   moments: rule,
   protein: advance,
+  review: rule.default({ enabled: true, time: "21:00" }),
+  planning: rule.default({ enabled: true, time: "10:00" }),
   summary: rule,
   personal: z.strictObject({ enabled: z.boolean() }),
 });
@@ -49,6 +55,8 @@ export const defaults: Preferences = {
   goal: { enabled: true, time: "17:00", days: 7 },
   moments: { enabled: true, time: "20:00" },
   protein: { enabled: true, time: "15:00", days: 7 },
+  review: { enabled: true, time: "21:00" },
+  planning: { enabled: true, time: "10:00" },
   summary: { enabled: true, time: "20:00" },
   personal: { enabled: true },
 };
