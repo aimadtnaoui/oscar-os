@@ -1,3 +1,4 @@
+import { general, Blocked, conflict } from "./history/engine";
 import { stopLocalPush } from "./notifications/local";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -21,7 +22,13 @@ export async function request(
       ? {}
       : {
           method: path === "settings" ? "PUT" : "POST",
-          headers: { "Content-Type": "application/json", "X-Oscar": "1" },
+          headers: {
+            "Content-Type": "application/json",
+            "X-Oscar": "1",
+            ...(path === "annual" || path === "discipline"
+              ? { "X-Oscar-History": "1" }
+              : {}),
+          },
           body: JSON.stringify(body),
         }),
   });
@@ -102,6 +109,7 @@ export function useAccess() {
     body: unknown,
   ) {
     if (writing.current) return;
+    const finish = path === "settings" ? general.begin() : undefined;
     writing.current = true;
     serial.current++;
     setBusy(true);
@@ -132,9 +140,34 @@ export function useAccess() {
         return;
       }
       if (!response.ok) throw new Error();
-      setData(
-        path === "logout" ? null : workspace.parse(await response.json()),
-      );
+      const next =
+        path === "logout" ? null : workspace.parse(await response.json());
+      setData(next);
+      if (next && data && (path === "settings" || path === "years")) {
+        const old = data.settings,
+          current = next.settings;
+        if (current.activeYear !== old.activeYear)
+          general.advance("settings", old.revision, current.revision);
+        else
+          finish?.({
+            scope: "settings",
+            before: old.revision,
+            after: current.revision,
+            async run(redo, revision) {
+              const session = workspace.parse(
+                await (await request("session")).json(),
+              );
+              const result = await request("settings", {
+                ...(redo ? current : old),
+                revision,
+                activeYear: session.settings.activeYear,
+              });
+              if (result.status === 409) throw new Blocked(conflict);
+              if (!result.ok) throw Error();
+              return workspace.parse(await result.json()).settings.revision;
+            },
+          });
+      }
       if (path === "logout") void stopLocalPush();
       if (path === "years" || path === "settings") setSaved(true);
       channel.current?.postMessage(path === "logout" ? "logout" : "refresh");
@@ -148,6 +181,7 @@ export function useAccess() {
             : "لم يتأكد الحفظ. تحقّق من الاتصال وأعد المحاولة.",
       );
     } finally {
+      finish?.();
       writing.current = false;
       setBusy(false);
     }

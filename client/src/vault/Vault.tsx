@@ -1,3 +1,4 @@
+import { useHold } from "../history/controls";
 import { useTarget } from "../search/navigation";
 import {
   lazy,
@@ -32,6 +33,8 @@ const bytes = (n: number) =>
 export default function Vault() {
   const [s] = useState(() => new Shelf());
   useSyncExternalStore(s.subscribe, s.snapshot);
+  useHold(s.dirty || !!s.activity || !!s.loading.size);
+  useEffect(() => s.observe(), [s]);
   const area = useTarget()?.section;
   const [group, choose] = useState<Section>(
     area === "ideas" || area === "future" || area === "vision"

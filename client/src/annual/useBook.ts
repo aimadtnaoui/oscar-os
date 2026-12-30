@@ -1,3 +1,5 @@
+import { general } from "../history/engine";
+import { replay } from "../history/request";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { request } from "../access";
 import {
@@ -16,6 +18,7 @@ export function useBook(year: number, refresh: () => Promise<void>) {
   const sync = useCallback(
     async (change?: Change, revision?: number) => {
       if (lock.current) return false;
+      const finish = change ? general.begin() : undefined;
       lock.current = true;
       setBusy(true);
       setError("");
@@ -59,6 +62,26 @@ export function useBook(year: number, refresh: () => Promise<void>) {
           setStale(true);
           return false;
         }
+        if (change && current.receipt) {
+          const { before, after, signature } = current.receipt;
+          finish?.({
+            scope: "annual",
+            before,
+            after,
+            async run(redo, revision, request) {
+              return (
+                await replay<{ receipt: { after: number } }>("annual", {
+                  year,
+                  revision,
+                  request,
+                  reverse: after,
+                  signature,
+                  redo,
+                })
+              ).receipt.after;
+            },
+          });
+        }
         setBook(current);
         setStale(false);
         if (change) {
@@ -77,6 +100,7 @@ export function useBook(year: number, refresh: () => Promise<void>) {
         setStale(true);
         return false;
       } finally {
+        finish?.();
         lock.current = false;
         setBusy(false);
       }
@@ -89,7 +113,7 @@ export function useBook(year: number, refresh: () => Promise<void>) {
       const c = new BroadcastChannel("oscar-annual");
       channel.current = c;
       c.onmessage = (e) => {
-        if (e.data === year) setStale(true);
+        if (e.data === year || e.data === "all") setStale(true);
       };
     }
     return () => {

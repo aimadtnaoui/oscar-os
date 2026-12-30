@@ -1,3 +1,4 @@
+import { receipt, issued } from "../history.js";
 import type { OwnerAccess } from "../owner/routes.js";
 import {
   type Command,
@@ -127,24 +128,65 @@ export async function act(
           } satisfies Inbox;
         }
         case "readAll":
-          await write(
-            c,
-            "UPDATE notification_inbox SET seen=1 WHERE id<=? AND seen=0 AND removed=0",
-            [cmd.through],
-          );
-          break;
         case "read":
+        case "remove": {
+          const field = cmd.action === "remove" ? "removed" : "seen";
+          const all = cmd.action === "readAll";
+          const affected = await rows(
+            c,
+            `SELECT id FROM notification_inbox WHERE removed=0 AND ${field}=0 AND id${all ? "<=" : "="}? ORDER BY id FOR UPDATE`,
+            [all ? cmd.through : cmd.id],
+          );
+          if (!affected.length) return { ok: true };
+          const ids: number[] = affected.map((r) => r.id);
           await write(
             c,
-            "UPDATE notification_inbox SET seen=1 WHERE id=? AND removed=0",
-            [cmd.id],
+            `UPDATE notification_inbox SET ${field}=1 WHERE id IN (${ids.map(() => "?")})`,
+            ids,
+          );
+          return {
+            ok: true,
+            edit: {
+              field,
+              ids,
+              signature: receipt(session, "inbox", [field, ids]),
+            },
+          };
+        }
+        case "replayInbox": {
+          const { field, ids, signature } = cmd.edit;
+          if (!issued(session, "inbox", [field, ids], signature)) return 409;
+          const col = field === "removed" ? "removed" : "seen";
+          const where = `id IN (${ids.map(() => "?")}) AND ${col}=?${col === "seen" ? " AND removed=0" : ""}`;
+          const params = [...ids, Number(!cmd.redo)];
+          if (
+            (
+              await rows(
+                c,
+                "SELECT id FROM notification_inbox WHERE " +
+                  where +
+                  " FOR UPDATE",
+                params,
+              )
+            ).length !== ids.length
+          )
+            return 409;
+          await write(
+            c,
+            `UPDATE notification_inbox SET ${col}=? WHERE ${where}`,
+            [Number(cmd.redo), ...params],
           );
           break;
-        case "remove":
-          await write(c, "UPDATE notification_inbox SET removed=1 WHERE id=?", [
-            cmd.id,
-          ]);
+        }
+        case "reactivate": {
+          const updated = await write(
+            c,
+            "UPDATE personal_reminders SET active=1,revision=revision+1 WHERE reminder_id=? AND revision=? AND active=0 AND local_at>?",
+            [cmd.key, cmd.revision, local],
+          );
+          if (!updated.affectedRows) return 409;
           break;
+        }
         case "settings":
           return settings(c, local, current, keys, cmd.selected);
         case "save": {

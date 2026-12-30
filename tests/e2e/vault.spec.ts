@@ -953,6 +953,20 @@ test("encrypted trash preserves edits and legacy files, rejects stale writes and
         bytes.length,
       );
       await save();
+      // Detached files are private even before physical expiry.
+      expect((await readFile(path(extra))).length).toBeGreaterThan(
+        bytes.length,
+      );
+      expect(
+        (await page.request.get(api + "/files/" + extra, { headers })).status(),
+      ).toBe(404);
+      await isolated.db.withSession(async (_, c) => {
+        await c.execute(
+          "UPDATE vault_attachment_holds SET expires_at=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND WHERE file_id=?",
+          [extra],
+        );
+      });
+      expect((await cleanup()).ok()).toBe(true);
       await expect(readFile(path(extra))).rejects.toMatchObject({
         code: "ENOENT",
       });
@@ -1261,6 +1275,79 @@ test("global search opens originals, keeps local terms offline and clears them o
       await expect(box).toHaveValue("");
       await expect(button("داخل الخزنة فقط")).toHaveCount(0);
       expect(leaks).toEqual([]);
+    },
+    "current",
+  );
+});
+
+test("history: story, encrypted edits, attachments and lock isolation", async ({
+  page,
+}) => {
+  await withVault(
+    page,
+    async () => {
+      const btn = (name: string) =>
+        page.getByRole("button", { name, exact: true });
+      const undo = btn("تراجع"),
+        redo = btn("إعادة التنفيذ");
+      await btn("2024").click();
+      await page.locator(".v-months button").first().click();
+      const story = page.getByLabel("قصة الشهر");
+      await story.fill("نص تجريبي");
+      await expect(page.locator(".v-meta [role=status]")).toHaveText(
+        "تم الحفظ",
+      );
+      await undo.click();
+      await expect(story).toHaveValue("");
+      await redo.click();
+      await expect(story).toHaveValue("نص تجريبي");
+      await btn("خزنتي الخاصة").click();
+      const password = randomUUID();
+      await page.getByPlaceholder("كلمة مرور الخزنة").fill(password);
+      await page.getByPlaceholder("تأكيد كلمة المرور").fill(password);
+      await btn("إنشاء مفتاح الاسترجاع").click();
+      await btn("حفظت المفتاح · تفعيل الخزنة").click();
+      const title = page.getByPlaceholder("عنوان العنصر");
+      await title.waitFor();
+      await expect(undo).toBeDisabled();
+      await title.fill("أول");
+      await page.getByPlaceholder("القيمة").fill(randomUUID());
+      await page.locator(".v-security input[type=file]").setInputFiles({
+        name: "proof.bin",
+        mimeType: "application/octet-stream",
+        buffer: Buffer.from(randomUUID()),
+      });
+      await btn("proof.bin").waitFor();
+      const save = async () => {
+        await btn("تشفير وحفظ").click();
+        await expect(page.locator(".v-detail [role=status]")).toHaveText(
+          "تم الحفظ",
+        );
+      };
+      await save();
+      await undo.click();
+      await expect(redo).toBeEnabled();
+      await redo.click();
+      await expect(title).toHaveValue("أول");
+      await title.fill("ثان");
+      await btn("حذف المرفق proof.bin").click();
+      await btn("إزالة المرفق").click();
+      await save();
+      await undo.click();
+      await expect(title).toHaveValue("أول");
+      await expect(btn("proof.bin")).toBeVisible();
+      await redo.click();
+      await expect(title).toHaveValue("ثان");
+      await expect(btn("proof.bin")).toHaveCount(0);
+      await undo.click();
+      await expect(btn("proof.bin")).toBeVisible();
+      await btn("قفل الآن").click();
+      await expect(redo).toBeDisabled();
+      await page.getByPlaceholder("كلمة مرور الخزنة").fill(password);
+      await btn("فتح الخزنة").click();
+      await btn("أول").waitFor();
+      await expect(undo).toBeDisabled();
+      await expect(redo).toBeDisabled();
     },
     "current",
   );

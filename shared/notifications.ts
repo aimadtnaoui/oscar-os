@@ -77,8 +77,24 @@ export const subscription = z.strictObject({
   }),
 });
 export type Subscription = z.infer<typeof subscription>;
+export const inboxEdit = z.strictObject({
+  field: z.enum(["seen", "removed"]),
+  ids: z.array(id).nonempty(),
+  signature: z.string().length(64),
+});
+export type InboxEdit = z.infer<typeof inboxEdit>;
 export const command = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("count") }),
+  z.strictObject({
+    action: z.literal("replayInbox"),
+    edit: inboxEdit,
+    redo: z.boolean(),
+  }),
+  z.strictObject({
+    action: z.literal("reactivate"),
+    key: z.uuidv4(),
+    revision: id,
+  }),
   z.strictObject({ action: z.literal("list"), before: id.optional() }),
   z.strictObject({ action: z.literal("read"), id }),
   z.strictObject({ action: z.literal("readAll"), through: id }),

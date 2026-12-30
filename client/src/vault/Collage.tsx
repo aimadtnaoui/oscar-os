@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { ArrowDownToLine, ArrowUp, Trash2, Type } from "lucide-react";
 import type { Layer, Of } from "../../../shared/vault";
 import { fileURL, Problem, type Shelf } from "./shelf";
@@ -10,6 +10,7 @@ const pct = (n: number) => n * 100 + "%";
 export function Collage({ s, doc }: { s: Shelf; doc: CanvasDoc }) {
   const [chosen, pick] = useState("");
   const frame = useRef<HTMLDivElement>(null);
+  useEffect(() => s.endDrag, [s]);
   const drag = useRef<{
     layer: Layer;
     x: number;
@@ -147,8 +148,14 @@ export function Collage({ s, doc }: { s: Shelf; doc: CanvasDoc }) {
           dir="ltr"
           ref={frame}
           onPointerMove={move}
-          onPointerUp={() => (drag.current = null)}
-          onPointerCancel={() => (drag.current = null)}
+          onPointerUp={() => {
+            drag.current = null;
+            s.endDrag();
+          }}
+          onPointerCancel={() => {
+            drag.current = null;
+            s.endDrag();
+          }}
           onPointerDown={() => pick("")}
         >
           {!layers.length && <div className="v-blank">ابدأ بصورة أو نص</div>}
@@ -173,6 +180,7 @@ export function Collage({ s, doc }: { s: Shelf; doc: CanvasDoc }) {
                 e.stopPropagation();
                 pick(l.id);
                 e.currentTarget.setPointerCapture(e.pointerId);
+                s.dragging = true;
                 drag.current = {
                   layer: l,
                   x: e.clientX,
@@ -182,7 +190,10 @@ export function Collage({ s, doc }: { s: Shelf; doc: CanvasDoc }) {
                     e.target.hasAttribute("data-resize"),
                 };
               }}
-              onLostPointerCapture={() => (drag.current = null)}
+              onLostPointerCapture={() => {
+                drag.current = null;
+                s.endDrag();
+              }}
             >
               {l.type === "photo" ? (
                 <>

@@ -34,6 +34,7 @@ export function createApi(ready: ReadinessCheck, access?: OwnerAccess) {
     next();
   });
   api.use("/vault", express.json({ limit: storyLimit + 1024, inflate: false }));
+  api.use("/notifications", express.json({ limit: "512kb", inflate: false }));
   api.use("/annual", express.json({ limit: "1mb", inflate: false }));
   api.use(express.json({ limit: "4kb", inflate: false }));
   api.get("/health", (_req, res) => {

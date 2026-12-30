@@ -1,3 +1,4 @@
+import { issued, receipt } from "../history.js";
 import { createHash } from "node:crypto";
 import { and, eq, gt } from "drizzle-orm";
 import type {
@@ -49,7 +50,7 @@ export function decode(rows: RowDataPacket[], history?: string): State {
     const details =
       typeof r.details === "string" ? JSON.parse(r.details) : r.details;
     if (r.entry_type === "pins") {
-      pins = pinList.parse(details);
+      pins = r.removed ? undefined : pinList.parse(details);
       continue;
     }
     const value = entry.parse({
@@ -66,6 +67,7 @@ export function decode(rows: RowDataPacket[], history?: string): State {
       versions.push({ entry: value, removed: !!r.removed, at: r.stamp });
     if (isGoal(value)) initialized = true;
     if (r.removed) removed.add(value.id);
+    else removed.delete(value.id);
     // Retiring a goal must never reverse a payment.
     if (r.removed && !isGoal(value)) current.delete(value.id);
     else current.set(value.id, value);
@@ -114,7 +116,10 @@ export async function journal(
   }
   return { state, groups };
 }
-function edits(state: State, cmd: Write): Entry[] {
+function edits(
+  state: State,
+  cmd: Exclude<Write, { reverse: number }>,
+): Entry[] {
   if ("label" in cmd) return [];
   const { entries, removed } = state;
   const goals = entries.filter(isGoal).filter((e) => !removed.has(e.id));
@@ -186,9 +191,10 @@ function edits(state: State, cmd: Write): Entry[] {
 
 // A non-UUID entity key reserves one indexed stream for cross-year preferences.
 // Its events share the journal transaction and retry key with the payment.
-async function catalog(c: PoolConnection) {
+async function catalog(c: PoolConnection, before = 4294967296) {
   const [rows] = await c.execute<RowDataPacket[]>(
-    "SELECT details FROM annual_entries WHERE entity_key='catalog' ORDER BY change_id",
+    "SELECT details FROM annual_entries WHERE entity_key='catalog' AND change_id<? ORDER BY change_id",
+    [before],
   );
   const index = (names: string[]) =>
     new Map(names.map((n) => [labelKey(n), n]));
@@ -222,25 +228,84 @@ function preference(cmd: Write): LabelChange | undefined {
   return { list: "categories", name: category, visible: true };
 }
 
+// Reconstruct a complete command from immutable journal rows. The inverse of a
+// creation is a tombstone; its redo reuses the same entity and photo IDs.
+async function restore(
+  c: PoolConnection,
+  rows: RowDataPacket[],
+  cmd: Extract<Write, { reverse: number }>,
+) {
+  const source = rows.filter((r) => r.id === cmd.reverse);
+  check(source.length, "لم يُعثر على العملية الأصلية.");
+  const old = decode(rows.filter((r) => r.id < cmd.reverse));
+  const saved = decode(source);
+  const before = new Map(old.entries.map((e) => [e.id, e]));
+  const changes: Entry[] = [];
+  let removing = false;
+  for (const r of source) {
+    if (r.entry_type === "catalog" || r.entry_type === "pins") continue;
+    const entry = decode([r], r.entity_key).history[0]!.entry;
+    const prior = before.get(entry.id);
+    removing = cmd.redo ? !!r.removed : !prior || old.removed.has(entry.id);
+    changes.push(cmd.redo ? entry : (prior ?? entry));
+  }
+  const raw = source.find((r) => r.entry_type === "catalog")?.details;
+  let label = raw
+    ? labelChange.parse(typeof raw === "string" ? JSON.parse(raw) : raw)
+    : undefined;
+  if (label && !cmd.redo) {
+    const key = labelKey(label.name);
+    const name = (await catalog(c, cmd.reverse))[label.list].find(
+      (n) => labelKey(n) === key,
+    );
+    label = { list: label.list, name: name ?? label.name, visible: !!name };
+  }
+  const pins = source.some((r) => r.entry_type === "pins")
+    ? ((cmd.redo ? saved.pins : old.pins) ?? null)
+    : undefined;
+  return { changes, removing, label, pins };
+}
+
 async function write(
   c: PoolConnection,
   { state, groups }: Awaited<ReturnType<typeof journal>>,
   cmd: Write,
   today: string,
+  session: string,
 ) {
   const hash = createHash("sha256").update(JSON.stringify(cmd)).digest("hex");
+  const [lastRows] = await c.execute<RowDataPacket[]>(
+    "SELECT COALESCE(MAX(id),0) rev FROM annual_changes",
+  );
+  const head = Number(lastRows[0]!.rev);
   const [prior] = await c.execute<RowDataPacket[]>(
-    "SELECT payload_hash FROM annual_changes WHERE request_key=?",
+    "SELECT id,payload_hash FROM annual_changes WHERE request_key=?",
     [cmd.request],
   );
   if (prior.length) {
     check(prior[0]!.payload_hash === hash, "تعارض مع طلب سابق.");
-    return;
+    // An ordinary retry still returns the latest book without issuing a
+    // second history step. Never rebase a retried reversal over another write.
+    if (!("reverse" in cmd)) return;
+    if (head !== prior[0]!.id) return "stale";
+    return { before: cmd.revision, after: head, signature: cmd.signature };
   }
-  if (state.revision !== cmd.revision) return "stale";
-  const label = preference(cmd);
-  const changes = edits(state, cmd);
-  const removing = "remove" in cmd;
+  if (("reverse" in cmd ? head : state.revision) !== cmd.revision)
+    return "stale";
+  if ("reverse" in cmd)
+    check(
+      issued(session, "annual", [cmd.year, cmd.reverse], cmd.signature),
+      "تعذّر التحقق من العملية.",
+    );
+  const { changes, removing, label, pins } =
+    "reverse" in cmd
+      ? await restore(c, groups.get(cmd.year) ?? [], cmd)
+      : {
+          changes: edits(state, cmd),
+          removing: "remove" in cmd,
+          label: preference(cmd),
+          pins: "pins" in cmd ? cmd.pins : undefined,
+        };
   const next = new Map(state.entries.map((e) => [e.id, e]));
   for (const e of changes) {
     if (removing && !isGoal(e)) next.delete(e.id);
@@ -250,16 +315,24 @@ async function write(
     new Set(changes.map((e) => e.id)).size === changes.length,
     "معرف مكرر.",
   );
-  const put = "put" in cmd ? cmd.put : undefined;
+  const put =
+    "put" in cmd
+      ? cmd.put
+      : "reverse" in cmd && !removing && changes.length === 1
+        ? changes[0]
+        : undefined;
   if (put?.kind === "routine") {
     const [found] = await c.execute<RowDataPacket[]>(
-      "SELECT id FROM habits WHERE id=? AND (last_day IS NULL OR last_day>=?) AND starts_on<=?",
+      "SELECT id FROM habits WHERE id=? AND (last_day IS NULL OR (last_day>=starts_on AND last_day>=?)) AND starts_on<=?",
       [put.habit ?? 0, cmd.year + "-01-01", cmd.year + "-12-31"],
     );
     check(found.length, "العادة غير متاحة في هذه السنة.");
   }
   const retired = new Set(state.removed);
-  if (removing) retired.add(cmd.remove);
+  for (const e of changes) {
+    if (removing) retired.add(e.id);
+    else retired.delete(e.id);
+  }
   const values = [...next.values()];
   const after = validate(
     values,
@@ -289,15 +362,15 @@ async function write(
     });
   }
   if (removing && changes[0]?.mode === "team")
-    checkTeamRemoval(values, cmd.remove, today, latest, last);
+    checkTeamRemoval(values, changes[0].id, today, latest, last);
   const [result] = await c.execute<ResultSetHeader>(
     "INSERT INTO annual_changes(year_number,request_key,payload_hash) VALUES(?,?,?)",
     [cmd.year, cmd.request, hash],
   );
-  if ("pins" in cmd)
+  if (pins !== undefined)
     await c.execute(
-      "INSERT INTO annual_entries(change_id,entity_key,entry_type,details,removed) VALUES(?,'pins','pins',?,0)",
-      [result.insertId, JSON.stringify(cmd.pins)],
+      "INSERT INTO annual_entries(change_id,entity_key,entry_type,details,removed) VALUES(?,'pins','pins',?,?)",
+      [result.insertId, JSON.stringify(pins ?? []), Number(pins === null)],
     );
   if (label)
     await c.execute(
@@ -343,6 +416,12 @@ async function write(
       ],
     );
   }
+  if (!("initial" in cmd))
+    return {
+      before: head,
+      after: result.insertId,
+      signature: receipt(session, "annual", [cmd.year, result.insertId]),
+    };
 }
 
 export function annual(access: OwnerAccess, key: string, input: RequestBody) {
@@ -361,7 +440,8 @@ export function annual(access: OwnerAccess, key: string, input: RequestBody) {
         .from(settings)
         .where(eq(settings.id, 1))
         .for("update");
-      if (owner?.activeYear !== input.year) return "year";
+      if (!owner || (owner.activeYear !== input.year && !("reverse" in input)))
+        return "year";
       const { year } = input;
       const now = access.clock?.() ?? new Date();
       const today = localDay(now);
@@ -397,13 +477,18 @@ export function annual(access: OwnerAccess, key: string, input: RequestBody) {
       }
       const books = await journal(c, year, "request" in input);
       let { state } = books;
+      let change;
       if ("request" in input) {
-        if ((await write(c, books, input, today)) === "stale") return "stale";
+        const result = await write(c, books, input, today, key);
+        if (result === "stale") return "stale";
+        change = result;
+
         state = (await journal(c, year, false)).state;
       }
       return {
         year,
         today,
+        ...(change ? { receipt: change } : {}),
         pins: state.pins?.filter((id) => !state.removed.has(id)),
         catalog: await catalog(c),
         refreshMs: untilTomorrow(now),

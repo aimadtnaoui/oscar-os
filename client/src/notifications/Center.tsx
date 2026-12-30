@@ -1,3 +1,6 @@
+import { general } from "../history/engine";
+import { replay } from "../history/request";
+import type { InboxEdit } from "../../../shared/notifications";
 import { useEffect, useRef, useState } from "react";
 import { Bell, CheckCheck, Trash2, X, Settings2 } from "lucide-react";
 import {
@@ -47,6 +50,7 @@ function Panel({
     id: number,
   ) {
     if (!data || busy) return;
+    const finish = action === "more" ? undefined : general.begin();
     wait(true);
     fail("");
     try {
@@ -55,9 +59,23 @@ function Panel({
         set({ ...r, items: [...data.items, ...r.items] });
         update(r.unread);
       } else {
-        await notify(
+        const { edit } = await notify<{ edit?: InboxEdit }>(
           action === "readAll" ? { action, through: id } : { action, id },
         );
+        if (edit)
+          finish?.({
+            scope: "inbox",
+            before: 0,
+            after: 1,
+            async run(redo) {
+              await replay("notifications", {
+                action: "replayInbox",
+                edit,
+                redo,
+              });
+              return Number(redo);
+            },
+          });
         const items = data.items
           .filter((n) => action !== "remove" || n.id !== id)
           .map((n) =>
@@ -78,6 +96,7 @@ function Panel({
     } catch (e) {
       fail(message(e));
     } finally {
+      finish?.();
       wait(false);
     }
   }

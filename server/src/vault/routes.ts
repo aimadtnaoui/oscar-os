@@ -243,7 +243,7 @@ export function vaultRoutes(
     const [file] = await read((c) =>
       query(
         c,
-        "SELECT f.* FROM vault_files f LEFT JOIN vault_sealed_links l ON f.file_id=l.file_id WHERE f.file_id=? AND f.media<>'uploading' AND (l.phase IS NULL OR l.phase IN ('staged','linked'))",
+        "SELECT f.* FROM vault_files f LEFT JOIN vault_sealed_links l ON f.file_id=l.file_id WHERE f.file_id=? AND f.media<>'uploading' AND NOT EXISTS (SELECT 1 FROM vault_attachment_holds h WHERE h.file_id=f.file_id AND h.expires_at IS NOT NULL) AND (l.phase IS NULL OR l.phase IN ('staged','linked'))",
         [id],
       ),
     );
@@ -431,7 +431,10 @@ export function vaultRoutes(
   });
   api.post("/", async (req, res) => {
     requireVault(req.is("application/json"), 415);
-    const { doc, revision, request, links } = saveInput.parse(req.body);
+    const { doc, revision, request, links, withdraw } = saveInput.parse(
+      req.body,
+    );
+    requireVault(!withdraw || doc.kind !== "secret", 403);
     requireVault(doc.kind !== "keys", 403);
     const key = recordKey(doc),
       payload = JSON.stringify(doc);
@@ -445,20 +448,46 @@ export function vaultRoutes(
           " FROM vault_records WHERE record_key=? FOR UPDATE",
         [key],
       );
-      requireVault(!old || old.section_name === section(doc), 409);
+      // A withdrawn first revision is invisible, but its monotonically
+      // increasing version still prevents an old tab overwriting a recreation.
+      const vacant = old?.section_name === "vacant" && doc.kind !== "secret";
+      requireVault(!old || vacant || old.section_name === section(doc), 409);
+      if (withdraw) {
+        requireVault(old, 409);
+        if (
+          vacant &&
+          old.request_key === request &&
+          old.revision === revision + 1
+        )
+          return { revision: old.revision };
+        requireVault(
+          !vacant &&
+            old.revision === revision &&
+            JSON.stringify(unpack(old).doc) === payload,
+          409,
+        );
+        await c.execute(
+          "UPDATE vault_records SET section_name='vacant',revision=revision+1,request_key=?,payload='{}' WHERE record_key=?",
+          [request, key],
+        );
+        return { revision: revision + 1 };
+      }
       if (old?.request_key === request) {
         requireVault(JSON.stringify(unpack(old).doc) === payload, 409);
         return unpack(old);
       }
-      requireVault((old?.revision ?? 0) === revision, 409);
+      requireVault(
+        (old?.revision ?? 0) === revision || (vacant && revision === 0),
+        409,
+      );
       if (doc.kind === "secret") {
         requireVault(links, 409);
         await reconcile(c, doc.id, revision, links);
       } else await validateLinks(c, doc);
       if (old)
         await c.execute(
-          "UPDATE vault_records SET revision=revision+1, request_key=?,payload=? WHERE record_key=?",
-          [request, payload, key],
+          "UPDATE vault_records SET revision=revision+1, request_key=?,payload=?,section_name=? WHERE record_key=?",
+          [request, payload, section(doc), key],
         );
       else
         await c.execute(

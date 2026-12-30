@@ -233,6 +233,12 @@ export const input = z.union([
       .regex(/^\/9j\/[A-Za-z0-9+/]+={0,2}$/)
       .optional(),
   }),
+  z.strictObject({
+    ...write,
+    reverse: positive,
+    redo: z.boolean(),
+    signature: z.string().length(64),
+  }),
   z.strictObject({ ...write, label: labelChange }),
   z.strictObject({ ...write, remove: id }),
   z.strictObject({ ...write, pins: pinList }),
@@ -258,6 +264,13 @@ export const bookSchema = z.object({
     .object({ sources: z.array(text), categories: z.array(text) })
     .optional(),
   initialized: z.boolean(),
+  receipt: z
+    .object({
+      before: z.int().nonnegative(),
+      after: positive,
+      signature: z.string(),
+    })
+    .optional(),
 });
 export type Book = z.infer<typeof bookSchema>;
 export type Prior = { entry: Entry; removed: boolean; at: string };

@@ -1,3 +1,4 @@
+import { expireStaged, cleanRemoved } from "../vault/attachments.js";
 import { searchInput } from "../../../shared/search.js";
 import { search } from "../search/registry.js";
 import type { RowDataPacket } from "mysql2/promise";
@@ -19,6 +20,16 @@ import { addYear, preferences } from "../../../shared/workspace.js";
 import type { createDatabase } from "../database/database.js";
 import { validHash, verifyPassword } from "./password.js";
 import { lifetime, ownerStore } from "./store.js";
+
+// Receipts belong to the requesting tab, not to a persisted snapshot.
+// Keep the original response contract for clients without a timeline.
+function journalResponse(req: Request, res: Response, result: object) {
+  res.json(
+    "receipt" in result && req.get("X-Oscar-History") !== "1"
+      ? { ...result, receipt: undefined }
+      : result,
+  );
+}
 
 const login = z.strictObject({ password: z.string().min(1).max(256) });
 const zones = new Set([...Intl.supportedValuesOf("timeZone"), "UTC"]);
@@ -94,7 +105,28 @@ export function ownerRoutes(access?: OwnerAccess) {
     if (!authorized(req.get("X-Oscar-Cron")))
       return reject(res, 403, "FORBIDDEN");
     if (!access) return reject(res, 503, "UNAVAILABLE");
-    res.json(await tick(access));
+    const output = await tick(access);
+    // Piggyback on the existing authenticated heartbeat. Cleanup failures
+    // remain retryable and must not make an already-sent push look failed.
+    if (root)
+      try {
+        await access.database.withSession((db, c) =>
+          db.transaction(async () => {
+            await c.execute(
+              "SELECT id FROM owner_settings WHERE id=1 FOR UPDATE",
+            );
+            await expireStaged(c);
+          }),
+        );
+        await cleanRemoved(
+          (fn) => access.database.withSession((_, c) => fn(c)),
+          root,
+          true,
+        );
+      } catch {
+        console.warn("Vault cleanup deferred");
+      }
+    res.json(output);
   });
   const root = process.env.STORAGE_ROOT;
   if (access) routes.use("/vault", vaultRoutes(access, token, root));
@@ -232,7 +264,7 @@ export function ownerRoutes(access?: OwnerAccess) {
         result === "AUTH_REQUIRED" ? 401 : result === "INVALID" ? 400 : 409,
         result,
       );
-    res.json(result);
+    journalResponse(req, res, result);
   });
 
   routes.post("/evolution", async (req, res) => {
@@ -256,7 +288,7 @@ export function ownerRoutes(access?: OwnerAccess) {
       if (result === "auth") return reject(res, 401, "AUTH_REQUIRED");
       if (result === "year" || result === "stale")
         return reject(res, 409, result);
-      res.json(result);
+      journalResponse(req, res, result);
     } catch (error) {
       if (error instanceof Rule) {
         res.status(422).json({ message: error.message });

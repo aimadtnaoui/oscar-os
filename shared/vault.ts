@@ -152,6 +152,7 @@ export const secretLinks = z.strictObject({
 });
 export type SecretLinks = z.infer<typeof secretLinks>;
 export const saveInput = z.strictObject({
+  withdraw: z.literal(true).optional(),
   doc: documentSchema,
   links: secretLinks.optional(),
   revision: z.int().nonnegative(),

@@ -1,3 +1,5 @@
+import { general } from "../history/engine";
+import { replay } from "../history/request";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SlidersHorizontal, ChevronLeft, ChevronRight } from "lucide-react";
 import { request } from "../access";
@@ -115,10 +117,29 @@ export default function Evolution({
   const prev = shift(f.start, -1),
     next = shift(f.end, 1);
   const save = async (layout: Layout) => {
+    const finish = general.begin();
     const res = await request("evolution", {
       revision: f.revision,
       save: layout,
     }).catch(() => null);
+    const before = f.revision;
+    finish(
+      res?.ok
+        ? {
+            scope: "evolution",
+            before,
+            after: before + 1,
+            async run(redo, revision) {
+              return (
+                await replay<{ revision: number }>("evolution", {
+                  revision,
+                  save: redo ? layout : l,
+                })
+              ).revision;
+            },
+          }
+        : undefined,
+    );
     if (res?.status === 401) await refresh();
     if (res?.status === 409)
       throw Error("تغيّرت التفضيلات على جهاز آخر. أعد تحميل الصفحة قبل الحفظ.");

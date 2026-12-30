@@ -1,3 +1,7 @@
+import { general } from "../history/engine";
+import { useHold } from "../history/controls";
+import { replay } from "../history/request";
+import type { Command } from "../../../shared/notifications";
 import { useTarget } from "../search/navigation";
 import { useEffect, useState, useRef } from "react";
 import { BellRing } from "lucide-react";
@@ -38,6 +42,24 @@ function Options() {
       active = false;
     };
   }, [attempt, selected]);
+  useEffect(() => {
+    const load = () => {
+      choose(undefined);
+      retry((n) => n + 1);
+    };
+    window.addEventListener("oscar-preferences", load);
+    return () => window.removeEventListener("oscar-preferences", load);
+  }, []);
+  useHold(
+    busy ||
+      (!!data &&
+        (JSON.stringify(draft) !== JSON.stringify(data.preferences) ||
+          (!!reminder &&
+            JSON.stringify(reminder) !==
+              JSON.stringify(
+                data.reminders.find((r) => r.key === reminder.key),
+              )))),
+  );
   if (!data || !draft)
     return error ? (
       <p role="alert">
@@ -80,6 +102,58 @@ function Options() {
       fail(message(e));
     } finally {
       wait(false);
+    }
+  };
+  const record = async (
+    cmd: Extract<Command, { action: "save" | "cancel" | "remind" }>,
+  ) => {
+    const finish = general.begin();
+    try {
+      await notify(cmd);
+      if (cmd.action === "save") {
+        const prior = data.preferences;
+        finish({
+          scope: "notice:preferences",
+          before: cmd.revision,
+          after: cmd.revision + 1,
+          async run(redo, revision) {
+            await replay("notifications", {
+              action: "save",
+              preferences: redo ? cmd.preferences : prior,
+              revision,
+            });
+            return revision + 1;
+          },
+        });
+      } else {
+        const { key, revision: before } =
+          cmd.action === "cancel" ? cmd : cmd.reminder;
+        const prior = data.reminders.find((r) => r.key === key);
+        finish({
+          scope: "notice:" + key,
+          before,
+          after: before + 1,
+          async run(redo, revision) {
+            const cancel = cmd.action === "cancel" ? redo : !redo && !prior;
+            const action = cancel
+              ? "cancel"
+              : cmd.action === "cancel" || !prior
+                ? "reactivate"
+                : "remind";
+            const value =
+              cmd.action === "remind" && redo ? cmd.reminder : prior;
+            await replay(
+              "notifications",
+              action === "remind"
+                ? { action, reminder: { ...value, revision } }
+                : { action, key, revision },
+            );
+            return revision + 1;
+          },
+        });
+      }
+    } finally {
+      finish();
     }
   };
   const quiet = draft.quiet;
@@ -211,7 +285,7 @@ function Options() {
             }
             void run(
               () =>
-                notify({
+                record({
                   action: "save",
                   revision: data.revision,
                   preferences: draft,
@@ -234,7 +308,7 @@ function Options() {
               <button
                 onClick={() =>
                   void run(async () => {
-                    await notify({
+                    await record({
                       action: "cancel",
                       key: r.key,
                       revision: r.revision,
@@ -268,7 +342,7 @@ function Options() {
               onSubmit={(e) => {
                 e.preventDefault();
                 void run(async () => {
-                  await notify({ action: "remind", reminder });
+                  await record({ action: "remind", reminder });
                   choose(undefined);
                 }, "تم حفظ التذكير.");
               }}
