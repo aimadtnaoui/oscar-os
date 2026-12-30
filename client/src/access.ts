@@ -22,7 +22,13 @@ export async function request(
       ? {}
       : {
           method: path === "settings" ? "PUT" : "POST",
-          headers: { "Content-Type": "application/json", "X-Oscar": "1" },
+          headers: {
+            "Content-Type": "application/json",
+            "X-Oscar": "1",
+            ...(path === "annual" || path === "discipline"
+              ? { "X-Oscar-History": "1" }
+              : {}),
+          },
           body: JSON.stringify(body),
         }),
   });

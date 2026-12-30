@@ -21,6 +21,16 @@ import type { createDatabase } from "../database/database.js";
 import { validHash, verifyPassword } from "./password.js";
 import { lifetime, ownerStore } from "./store.js";
 
+// Receipts belong to the requesting tab, not to a persisted snapshot.
+// Keep the original response contract for clients without a timeline.
+function journalResponse(req: Request, res: Response, result: object) {
+  res.json(
+    "receipt" in result && req.get("X-Oscar-History") !== "1"
+      ? { ...result, receipt: undefined }
+      : result,
+  );
+}
+
 const login = z.strictObject({ password: z.string().min(1).max(256) });
 const zones = new Set([...Intl.supportedValuesOf("timeZone"), "UTC"]);
 const currencies = new Set(Intl.supportedValuesOf("currency"));
@@ -254,7 +264,7 @@ export function ownerRoutes(access?: OwnerAccess) {
         result === "AUTH_REQUIRED" ? 401 : result === "INVALID" ? 400 : 409,
         result,
       );
-    res.json(result);
+    journalResponse(req, res, result);
   });
 
   routes.post("/evolution", async (req, res) => {
@@ -278,7 +288,7 @@ export function ownerRoutes(access?: OwnerAccess) {
       if (result === "auth") return reject(res, 401, "AUTH_REQUIRED");
       if (result === "year" || result === "stale")
         return reject(res, 409, result);
-      res.json(result);
+      journalResponse(req, res, result);
     } catch (error) {
       if (error instanceof Rule) {
         res.status(422).json({ message: error.message });
