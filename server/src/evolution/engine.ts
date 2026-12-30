@@ -1,3 +1,4 @@
+import { results } from "../monthly/results.js";
 import type { Axis, Metrics } from "../../../shared/evolution.js";
 import { type Sources, point, line } from "./core.js";
 import { financial } from "./ledger.js";
@@ -30,6 +31,44 @@ function annual(s: Sources) {
   };
 }
 const providers: Record<Axis, (s: Sources) => void> = {
+  monthly(s) {
+    const data = new Map<string, { planned: number; achieved: number[] }>();
+    for (const [month, plan] of s.plans ?? []) {
+      if (!plan.goals.length) continue;
+      const book = s.books.find((b) => b.year === +month.slice(0, 4));
+      if (!book) continue;
+      const { series } = results(
+        month,
+        s.window.today,
+        plan,
+        book.entries,
+        s.habits,
+      );
+      const achieved = series[plan.goals[0]!.id]!.values.map(
+        (_, i) =>
+          plan.goals.filter(
+            (g) => BigInt(series[g.id]!.values[i]!) >= BigInt(g.target),
+          ).length,
+      );
+      data.set(month, { planned: plan.goals.length, achieved });
+    }
+    s.result.lines.monthlyGoals = ["المحققة", "المحددة"].map((label, i) => {
+      const count = (day: string) => {
+        const m = data.get(day.slice(0, 7));
+        return m
+          ? i
+            ? m.planned
+            : (m.achieved[+day.slice(-2) - 1] ?? null)
+          : null;
+      };
+      return line(
+        label,
+        s.window.buckets.map((b) => point(b.end, count(b.end))),
+        count(s.window.end),
+        s.window.previous ? count(s.window.previous.end) : null,
+      );
+    });
+  },
   finance: financial,
   discipline: disciplineMetrics,
   goals: goalMetrics,

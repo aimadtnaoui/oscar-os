@@ -17,7 +17,7 @@ it("0022 upgrades once; cash reversals preserve identity and habit commands requ
   const isolated = await isolatedDatabase(engines.at(-1)!.image);
   const db = isolated.db;
   try {
-    const plan = await readMigrations("database/migrations");
+    const plan = (await readMigrations("database/migrations")).slice(0, 22);
     await migrateAtStartup(db, plan.slice(0, 21));
     const session = randomBytes(32).toString("hex");
     await db.withSession(async (_, c) => {

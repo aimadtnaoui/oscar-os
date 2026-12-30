@@ -1,5 +1,6 @@
 import type { MySql2Database } from "drizzle-orm/mysql2";
 import { firstYear } from "../../../shared/workspace.js";
+import { readPlan } from "../monthly/store.js";
 import { byDay, isGoal, type Book } from "../../../shared/annual/model.js";
 import { balance, payslips, sum } from "../../../shared/annual/money.js";
 import { report } from "../../../shared/annual/reports.js";
@@ -172,6 +173,19 @@ export async function candidates(
         list.push(notice("summary", month, detail.join(" · ")));
       }
     }
+    const month = d.slice(0, 7);
+    if (
+      due.has("planning") &&
+      d.endsWith("-01") &&
+      !(await readPlan(c, month)).plan.goals.length
+    )
+      list.push(notice("planning", month, "حدّد أهداف شهر " + month));
+    if (
+      due.has("review") &&
+      shift(d, 1).endsWith("-01") &&
+      !(await readPlan(c, month)).plan.review?.complete
+    )
+      list.push(notice("review", month, "أكمل مراجعة شهر " + month));
     if (!years.has(y)) continue;
     if (due.has("habits")) {
       const missing = (await loadHabits(db, y)).filter((h) =>

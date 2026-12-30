@@ -1,0 +1,252 @@
+.mp-tabs {
+  display: flex;
+  gap: clamp(14px, 4vw, 36px);
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 18px;
+}
+.mp-tabs a {
+  text-decoration: none;
+  padding: 12px 0;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+}
+.mp-tabs a[aria-current] {
+  color: var(--gold);
+  border-color: currentColor;
+}
+.mp {
+  min-width: 0;
+}
+.mp a {
+  color: var(--gold);
+  font-size: 0.9rem;
+}
+.mp button:not(.mp-card),
+.mp-month {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.mp-month h2 {
+  font-size: 1.1rem;
+  min-width: 98px;
+  text-align: center;
+}
+.mp .mp-month button,
+.mp-log button {
+  width: 40px;
+  min-height: 44px;
+  padding: 0;
+}
+.mp button.mp-add {
+  padding: 6px 14px;
+  color: var(--gold);
+  border: 1px solid #665432;
+  border-radius: var(--radius);
+}
+.mp .mp-empty {
+  margin: 22px 0;
+  padding: 42px 15px;
+  text-align: center;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+}
+.mp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-block: 18px 26px;
+}
+.mp-card,
+.mp-review {
+  width: 100%;
+  text-align: start;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 18px;
+  min-width: 0;
+}
+.mp-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  align-content: start;
+  gap: 10px;
+}
+.mp-card .a-line {
+  font-size: 0.94rem;
+}
+.mp-card strong {
+  font-size: 1.1rem;
+  flex: 1;
+}
+.mp .mp-review {
+  gap: 12px;
+}
+.mp-review small {
+  margin-inline-start: auto;
+}
+.mp-review svg,
+.mp-card svg {
+  color: var(--gold);
+}
+.mp .a-bar {
+  margin: 10px 0;
+}
+.mp-form {
+  display: grid;
+  gap: 15px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 18px;
+}
+.mp-form label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.92rem;
+  min-width: 0;
+}
+.mp-form :is(input:not([type="checkbox"]), select, textarea) {
+  min-width: 0;
+  width: 100%;
+  color: var(--paper);
+  font: inherit;
+  font-size: 1rem;
+  padding: 10px 12px;
+  background: var(--black);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  margin: 0;
+}
+.mp-form textarea {
+  resize: vertical;
+}
+.mp-form .mp-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+}
+.mp-check input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--gold);
+}
+.mp-stats,
+.mp-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.mp-stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-block: 15px;
+  border-bottom: 1px solid var(--line);
+}
+.mp-stats bdi,
+.mp-log small {
+  display: block;
+  margin-top: 5px;
+}
+.mp-log {
+  display: flex;
+  align-items: center;
+  padding-block: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.mp-log > div {
+  flex: 1;
+}
+.mp-end {
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+  padding-top: 12px;
+  font-size: 0.9rem;
+}
+.mp-end button:last-child {
+  color: var(--muted);
+}
+.mp-chart {
+  margin: 24px 0;
+  padding-block: 16px;
+  border-block: 1px solid var(--line);
+}
+.mp-chart svg {
+  display: block;
+  width: 100%;
+}
+.mp-chart figcaption {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+}
+.mp-chart figcaption span:before {
+  display: inline-block;
+  content: "";
+  border-top: 2px solid var(--gold);
+  width: 22px;
+  vertical-align: middle;
+  margin-inline-end: 7px;
+}
+.mp-chart figcaption span + span:before {
+  border-top: 2px dashed var(--muted);
+}
+.mp-chart summary {
+  cursor: pointer;
+  margin-top: 12px;
+  font-size: 0.92rem;
+  color: var(--gold);
+}
+.mp-chart table {
+  text-align: center;
+  width: 100%;
+  font-size: 0.87rem;
+  margin-top: 12px;
+}
+.mp-chart td {
+  padding: 6px;
+  border-top: 1px solid var(--line);
+}
+.mp .primary {
+  color: var(--black);
+}
+.mp .primary:enabled:hover {
+  color: var(--black);
+}
+@media (max-width: 760px) {
+  .mp-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mp-month {
+    gap: 0;
+  }
+  .mp-head {
+    gap: 6px;
+  }
+  .mp button.mp-add {
+    padding: 5px 9px;
+    font-size: 0.91rem;
+  }
+  .mp-stats {
+    gap: 14px 8px;
+    font-size: 0.91rem;
+  }
+}
+.mp-plot[role="slider"] {
+  margin-block: 8px;
+  cursor: crosshair;
+  touch-action: pan-y pinch-zoom;
+  outline-offset: 3px;
+}
+.mp-plot output {
+  display: block;
+  font-size: 0.9rem;
+  color: var(--gold);
+  text-align: center;
+  padding: 0 0 8px;
+  font-variant-numeric: tabular-nums;
+}

@@ -1,3 +1,4 @@
+import { decodePlan } from "../monthly/store.js";
 import { and, eq, gt } from "drizzle-orm";
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import {
@@ -33,11 +34,11 @@ async function readBooks(c: PoolConnection, axis: Axis, w: Window) {
     axis === "goals" || axis === "groups"
       ? last
       : Number((w.previous?.start ?? w.start).slice(0, 4));
-  const carry = ["finance", "years", "goals"].includes(axis);
+  const carry = ["finance", "years", "goals", "monthly"].includes(axis);
   const start = carry ? firstYear : from;
   const photos = axis === "body" && w.period === "all";
   const kinds =
-    axis === "finance"
+    axis === "finance" || axis === "monthly"
       ? [...cashKinds, "legacy", "goal"]
       : axis === "groups"
         ? ["goal", "group", "reading"]
@@ -170,9 +171,19 @@ export function evolution(
         axis === "body" || axis === "groups",
       );
       const source = await readBooks(c, axis, w);
+      const plans = new Map<string, ReturnType<typeof decodePlan>>();
+      if (axis === "monthly" && w.buckets.length) {
+        const [rows] = await c.execute<RowDataPacket[]>(
+          "SELECT month_key,payload FROM monthly_plans WHERE month_key BETWEEN ? AND ?",
+          [(w.previous?.start ?? w.start).slice(0, 7), w.end.slice(0, 7)],
+        );
+        for (const row of rows)
+          plans.set(row.month_key, decodePlan(row.payload));
+      }
       const habits =
         w.buckets.length &&
-        (axis === "years" ||
+        (axis === "monthly" ||
+          axis === "years" ||
           axis === "discipline" ||
           (axis === "body" && period !== "all"))
           ? await loadHabits(
@@ -192,7 +203,7 @@ export function evolution(
         previousStart: w.previous?.start ?? null,
         previousEnd: w.previous?.end ?? null,
         refreshMs: untilTomorrow(now),
-        ...calculate(axis, { ...source, habits, window: w }),
+        ...calculate(axis, { ...source, plans, habits, window: w }),
       } satisfies Frame;
     }),
   );

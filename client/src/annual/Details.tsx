@@ -1,3 +1,6 @@
+import { annualSeries } from "../../../shared/annual/trajectory";
+import { PaceChart } from "../monthly/Chart";
+import { annualPace } from "../../../shared/monthly";
 import { GoalImage } from "./GoalImage";
 import { nextSession } from "../../../shared/annual/dashboard";
 import { useState } from "react";
@@ -22,14 +25,34 @@ import {
 import { anchor, periods, versionAt } from "../../../shared/discipline";
 import { useJournal } from "../discipline/useJournal";
 import { request } from "../access";
-import { mad, photoUrl, units, number, type Context } from "./common";
+import {
+  countLabels,
+  mad,
+  photoUrl,
+  units,
+  number,
+  type Context,
+} from "./common";
 import { Rows, Breakdown } from "./Rows";
 
-export function Bar({ percent }: { percent: number | null }) {
+export function Bar({
+  percent,
+  pace,
+}: {
+  percent: number | null;
+  pace?: number | undefined;
+}) {
   if (percent === null) return null;
   return (
     <div className="a-bar">
-      <progress aria-label="التقدم" value={percent} max={100} />
+      {pace === undefined ? (
+        <progress aria-label="التقدم" value={percent} max={100} />
+      ) : (
+        <span className="a-pace">
+          <progress aria-label="التقدم" value={percent} max={100} />
+          <i aria-hidden="true" style={{ right: pace + "%" }} />
+        </span>
+      )}
       <bdi>{percent}%</bdi>
     </div>
   );
@@ -43,6 +66,10 @@ export function Summary({
 }) {
   const p = progress(g, context.book, context.totals);
   const fmt = p.unit === "money" ? mad : number;
+  const series =
+    p.percent === null
+      ? undefined
+      : annualSeries(g, context.book, context.totals.ledger);
   return (
     <div className="a-summary">
       {p.label && <span>{p.label}</span>}
@@ -77,7 +104,19 @@ export function Summary({
       {g.mode === "purchase" && p.done && p.percent !== null && (
         <p>نسبة الثمن من الميزانية</p>
       )}
-      <Bar percent={p.percent} />
+      <Bar pace={annualPace(g, context.book)} percent={p.percent} />
+      {series && (
+        <PaceChart
+          key={g.id}
+          {...series}
+          target={String(p.target)}
+          format={(v) =>
+            p.unit === "money"
+              ? mad(v)
+              : number(BigInt(v)) + " " + (countLabels[g.mode] ?? "")
+          }
+        />
+      )}
     </div>
   );
 }

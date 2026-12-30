@@ -1,6 +1,4 @@
 import {
-  amount,
-  byDay,
   goalEntries,
   isGoal,
   rate,
@@ -13,8 +11,7 @@ import { progress } from "../../../shared/annual/progress.js";
 import { coverage } from "../../../shared/annual/dashboard.js";
 import type { GoalRow, Series } from "../../../shared/evolution.js";
 import { line, point, type Sources } from "./core.js";
-import { totals as memberships } from "./observations.js";
-import { shift } from "../../../shared/discipline.js";
+import { observations } from "../../../shared/annual/trajectory.js";
 import { includes } from "./periods.js";
 
 export function completed(book: Book) {
@@ -34,76 +31,8 @@ function trajectory(
   if (p.unit === "text") return;
   const unit =
     p.unit === "money" ? "mad" : g.mode === "members" ? "members" : "count";
-  const points = new Map<string, bigint>();
-  let value = 0n;
-  if (g.mode === "income") {
-    if (ledger.some((m) => m.entry.kind === "loan" && !m.entry.day)) return;
-    for (const m of ledger)
-      if (
-        m.entry.day?.startsWith(String(b.year)) &&
-        (m.delta || m.entry.kind === "opening")
-      )
-        points.set(m.entry.day!, m.cash);
-  } else if (g.mode === "team") {
-    const changes = new Map<string, bigint>();
-    const change = (day: string, n: bigint) => {
-      if (day <= b.today && day.startsWith(b.year + "-"))
-        changes.set(day, (changes.get(day) ?? 0n) + n);
-    };
-    for (const row of rows.filter((e) => e.kind === "staff")) {
-      change(row.day!, 1n);
-      if (row.end && row.end < b.year + "-12-31")
-        change(shift(row.end, 1), -1n);
-    }
-    for (const day of [...changes.keys()].sort()) {
-      value += changes.get(day)!;
-      points.set(day, value);
-    }
-  } else if (g.mode === "members") {
-    return {
-      ...line(
-        g.name,
-        memberships(
-          rows.filter((e) => e.kind === "group"),
-          rows.filter((e) => e.kind === "reading").sort(byDay),
-        ),
-        p.value,
-      ),
-      unit,
-    };
-  } else {
-    // Task deadlines are not completion dates.
-    for (const e of rows.filter((e) => e.day && e.day <= b.today).sort(byDay)) {
-      switch (e.kind) {
-        case "pay":
-        case "aid":
-        case "reserve":
-          value += amount(e);
-          break;
-        case "release":
-          value -= amount(e);
-          break;
-        case "buy":
-          value = amount(e);
-          break;
-        case "item":
-        case "platform":
-          value++;
-          break;
-        default:
-          continue;
-      }
-      points.set(e.day!, value);
-    }
-  }
-  return {
-    ...line(
-      g.name,
-      Array.from(points, ([day, n]) => point(day, n)),
-      p.value,
-    ),
-    unit,
-  };
+  const points = observations(g, b, rows, ledger);
+  return points ? { ...line(g.name, points, p.value), unit } : undefined;
 }
 export function goalMetrics({ books, result, window: w }: Sources) {
   const book = books.at(-1)!;

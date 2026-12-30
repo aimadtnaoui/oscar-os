@@ -101,6 +101,22 @@ it("uses current originals across years and excludes removed, cancelled and encr
       const pages = await search(c, { query: "صفحات", section: "moments" });
       expect(pages).toHaveLength(18);
       expect(new Set(pages.map((h) => h.id)).size).toBe(18);
+      await c.execute(
+        "INSERT INTO monthly_plans(month_key,revision,request_key,payload) VALUES ('2027-04',1,?,?)",
+        [
+          randomUUID(),
+          JSON.stringify({
+            goals: [],
+            review: {
+              achievements: "",
+              reasons: "",
+              lessons: "",
+              improvements: "",
+              complete: false,
+            },
+          }),
+        ],
+      );
       const query = "مراجعة";
       expect(await search(c, { query, section: "habits", year: 2029 })).toEqual(
         [],
@@ -129,7 +145,7 @@ it("uses current originals across years and excludes removed, cancelled and encr
       await c.execute("UPDATE personal_reminders SET active=0 WHERE active=1");
       expect(await search(c, { query: "مصححة" })).toEqual([]);
       expect((await search(c, { query })).map((h) => h.section).sort()).toEqual(
-        ["debts", "future", "goals", "ideas", "moments", "vision"],
+        ["debts", "future", "goals", "ideas", "moments", "monthly", "vision"],
       );
     });
   } finally {

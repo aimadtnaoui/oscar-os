@@ -5,6 +5,7 @@ export const axes = {
   finance: "التطور المالي",
   discipline: "الانضباط الشخصي",
   goals: "الأهداف السنوية",
+  monthly: "الأهداف الشهرية",
   groups: "مجموعات فيسبوك",
   body: "الجسم والمظهر",
   years: "عبر السنوات",
@@ -45,6 +46,14 @@ function metric(
   };
 }
 export const registry = {
+  monthlyGoals: metric(
+    "monthly",
+    "نتائج الشهر",
+    "الأهداف الشهرية وسجلات الإنجاز",
+    "count",
+    "closing",
+    ["month", "year"],
+  ),
   cash: metric("finance", "الرصيد النقدي", "دفتر الحركات", "mad", "closing"),
   flows: metric(
     "finance",

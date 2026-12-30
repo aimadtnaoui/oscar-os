@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const sections = {
   goals: "أهدافي",
+  monthly: "الأهداف والمراجعات الشهرية",
   finance: "المالية",
   debts: "الديون",
   habits: "العادات",

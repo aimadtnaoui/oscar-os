@@ -1,3 +1,4 @@
+import { annualPace } from "../../../shared/monthly";
 import { GoalImage } from "./GoalImage";
 import { useHold } from "../history/controls";
 import { useTarget } from "../search/navigation";
@@ -29,6 +30,7 @@ import { progress } from "../../../shared/annual/progress";
 import { request } from "../access";
 import { useBook } from "./useBook";
 import {
+  countLabels,
   mad,
   number,
   photoUrl,
@@ -48,13 +50,6 @@ import { Dashboard } from "./Dashboard";
 import type { Settings } from "../../../shared/workspace";
 
 type Score = ReturnType<typeof progress>;
-const countLabels: Partial<Record<Goal["mode"], string>> = {
-  members: "عضوية",
-  collection: "قطعة",
-  team: "موظف",
-  platforms: "منصة",
-  steps: "مهمة",
-};
 function showScore(g: Goal, p: Score) {
   if (p.unit === "money") return mad(p.value);
   const value = number(p.value);
@@ -64,10 +59,12 @@ function showScore(g: Goal, p: Score) {
 export function Featured({
   goal: g,
   score: p,
+  pace,
   open,
 }: {
   goal: Goal;
   score: Score;
+  pace: number;
   open: () => void;
 }) {
   const fmt = p.unit === "money" ? mad : number;
@@ -96,7 +93,7 @@ export function Featured({
         {p.done && g.mode === "purchase" && p.percent !== null && (
           <span>نسبة الثمن من الميزانية</span>
         )}
-        <Bar percent={p.percent} />
+        <Bar pace={pace} percent={p.percent} />
         {p.target > 0n && !p.done && (
           <span>
             المتبقي <bdi>{fmt(p.remaining)}</bdi>
@@ -202,7 +199,12 @@ function Board({
         </div>
       )}
       {main && (
-        <Featured goal={main.g} score={main.p} open={() => open(main.g)} />
+        <Featured
+          pace={annualPace(main.g, book)}
+          goal={main.g}
+          score={main.p}
+          open={() => open(main.g)}
+        />
       )}
       <div className="a-groups">
         {Object.entries(areas)
@@ -260,6 +262,7 @@ function Board({
                             <span className="a-mini">
                               <bdi>{showScore(g, p)}</bdi>
                               <Bar
+                                pace={annualPace(g, book)}
                                 percent={
                                   p.done && g.mode === "purchase"
                                     ? null

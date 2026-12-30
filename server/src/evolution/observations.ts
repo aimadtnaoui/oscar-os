@@ -1,3 +1,4 @@
+import { memberships as totals } from "../../../shared/annual/trajectory.js";
 import {
   byDay,
   isGoal,
@@ -15,20 +16,6 @@ function endOfDay(rows: Entry[]) {
   const map = new Map<string, Entry>();
   for (const e of rows.sort(byDay)) map.set(e.day!, e);
   return [...map.values()];
-}
-export function totals(groups: Entry[], readings: Entry[]) {
-  const ids = new Set(groups.map((g) => g.id)),
-    latest = new Map<string, bigint>(),
-    values = new Map<string, bigint>();
-  let total = 0n;
-  for (const row of readings) {
-    if (!ids.has(row.ref!)) continue;
-    const count = BigInt(row.count!);
-    total += count - (latest.get(row.ref!) ?? 0n);
-    latest.set(row.ref!, count);
-    if (latest.size === ids.size) values.set(row.day!, total);
-  }
-  return Array.from(values, ([d, v]) => point(d, v));
 }
 export function groupMetrics({ books, window: w, result, retired }: Sources) {
   const rows = books.at(-1)!.entries;
