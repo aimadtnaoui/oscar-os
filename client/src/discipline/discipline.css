@@ -595,3 +595,90 @@
     bottom: calc(70px + env(safe-area-inset-bottom));
   }
 }
+.book .completion {
+  width: min(90%, 180px);
+}
+.book .week {
+  grid-template-columns: var(--tap) repeat(7, minmax(0, 1fr)) var(--tap);
+  padding-block: 8px;
+  align-items: center;
+}
+.week button[data-future]:not([aria-pressed="true"]) b,
+.week button[data-future]:not([aria-pressed="true"]) span {
+  color: var(--quiet);
+}
+.week button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--gold);
+}
+.habit-actions {
+  position: relative;
+}
+.habit-actions summary {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  list-style: none;
+  width: 44px;
+  height: 44px;
+}
+.habit-actions summary::-webkit-details-marker {
+  display: none;
+}
+.habit-actions[open] summary {
+  color: var(--gold);
+}
+.habit-actions > div {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: 100%;
+  width: 156px;
+  background: var(--surface);
+  padding: var(--s1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  z-index: 2;
+  box-shadow: 0 8px 20px #0005;
+}
+.habit-actions .line-tool {
+  width: 100%;
+  padding-inline: var(--s3);
+  justify-content: flex-start;
+  color: var(--paper);
+}
+@media (max-width: 760px) {
+  .book .completion {
+    width: min(100%, 136px);
+  }
+}
+@media (max-width: 460px) {
+  .book .week {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-template-rows: 44px auto;
+    padding: 0 0 8px;
+    margin-inline: min(0px, calc((100% - 308px) / 2));
+  }
+  .book .week > button:first-child,
+  .book .week > button:last-child {
+    min-height: 44px;
+    grid-row: 1;
+  }
+  .book .week > button:last-child {
+    grid-column: 7;
+  }
+  .book .week:before {
+    content: "أيام الأسبوع";
+    color: var(--muted);
+    grid-row: 1;
+    grid-column: 2/7;
+    text-align: center;
+    font-size: 0.84rem;
+  }
+  .book .week > button:not(:first-child, :last-child),
+  .book .week i {
+    grid-row: 2;
+  }
+  .book .week span {
+    font-size: 0.73rem;
+  }
+}

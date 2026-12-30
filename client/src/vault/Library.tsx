@@ -1,8 +1,17 @@
 import { useTarget } from "../search/navigation";
 import { useEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { Bold, Heading, Italic, Printer, Plus, ImagePlus } from "lucide-react";
-import { localDay } from "../../../shared/discipline";
+import {
+  Ellipsis,
+  Bold,
+  Heading,
+  Italic,
+  Printer,
+  Plus,
+  ImagePlus,
+} from "lucide-react";
+import { libraryYears } from "./years";
+import { localDay, untilTomorrow } from "../../../shared/discipline";
 import {
   recordKey,
   recordBytes,
@@ -11,7 +20,7 @@ import {
 } from "../../../shared/vault";
 import { Collage } from "./Collage";
 import { renderArt } from "./art";
-import { Files, Photo, Picker, imageTypes, picture } from "./media";
+import { Files, Picker, imageTypes, picture } from "./media";
 import { fileURL, type Shelf } from "./shelf";
 
 const months = Array.from({ length: 12 }, (_, i) =>
@@ -263,6 +272,41 @@ function Boards({ s, year }: { s: Shelf; year: number }) {
     </>
   );
 }
+function YearForm({
+  year,
+  years,
+  moments,
+  open,
+}: {
+  year: number;
+  years: number[];
+  moments: boolean;
+  open: (next: number) => void;
+}) {
+  const [value, change] = useState(String(year));
+  const next = Number(value);
+  return (
+    <form
+      className="v-line"
+      onSubmit={(e) => {
+        e.preventDefault();
+        open(next);
+      }}
+    >
+      <input
+        type="number"
+        aria-label="السنة"
+        name="year"
+        required
+        min={moments ? 2024 : 1}
+        max={9999}
+        value={value}
+        onChange={(e) => change(e.target.value)}
+      />
+      <button>{years.includes(next) ? "فتح السنة" : "إضافة السنة"}</button>
+    </form>
+  );
+}
 export function Library({
   s,
   library,
@@ -270,7 +314,22 @@ export function Library({
   s: Shelf;
   library: "moments" | "vision";
 }) {
-  const today = localDay(new Date());
+  const [today, setToday] = useState(() => localDay(new Date()));
+  useEffect(() => {
+    let timer: number;
+    function sync() {
+      window.clearTimeout(timer);
+      const now = new Date();
+      setToday(localDay(now));
+      timer = window.setTimeout(sync, untilTomorrow(now) + 50);
+    }
+    sync();
+    window.addEventListener("focus", sync);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", sync);
+    };
+  }, []);
   const current = +today.slice(0, 4),
     now = +today.slice(5, 7);
   const moments = library === "moments";
@@ -295,7 +354,7 @@ export function Library({
         row.scrollLeft += inner.right - outer.right;
       if (inner.left < outer.left) row.scrollLeft += inner.left - outer.left;
     }
-  }, [year, month]);
+  }, [year, month, today]);
   const volumes = s.list("volume").filter((v) => v.library === library);
   const volume = s.latest<Of<"volume">>({
     kind: "volume",
@@ -304,17 +363,11 @@ export function Library({
     pdfs: [],
   });
   const stories = s.list("story");
-  const years = [
-    ...new Set([
-      year,
-      ...Array.from(
-        { length: Math.max(4, current - 2024 + 2) },
-        (_, i) => 2024 + i,
-      ),
-      ...volumes.map((v) => v.year),
-      ...(moments ? stories : s.list("page")).map((d) => d.year),
-    ]),
-  ].sort((a, b) => b - a);
+  const years = libraryYears(today, [
+    year,
+    ...volumes.map((v) => v.year),
+    ...(moments ? stories : s.list("page")).map((d) => d.year),
+  ]);
   const story = s.latest<Of<"story">>({
     kind: "story",
     month,
@@ -336,26 +389,18 @@ export function Library({
     );
   return (
     <>
-      <div className="v-line">
-        <form
-          className="v-line"
+      <div className="v-line v-library-tools">
+        <YearForm
           key={year}
-          onSubmit={(e) => {
-            e.preventDefault();
-            setYear(Number(new FormData(e.currentTarget).get("year")));
+          year={year}
+          years={years}
+          moments={moments}
+          open={(next) => {
+            if (!years.includes(next))
+              s.change({ kind: "volume", library, year: next, pdfs: [] });
+            setYear(next);
           }}
-        >
-          <input
-            type="number"
-            aria-label="السنة"
-            name="year"
-            required
-            min={moments ? 2024 : 1}
-            max={9999}
-            defaultValue={year}
-          />
-          <button>فتح السنة</button>
-        </form>
+        />
         {moments && (
           <input
             type="search"
@@ -364,7 +409,31 @@ export function Library({
             onChange={(e) => search(e.target.value)}
           />
         )}
-        <Book s={s} volume={volume} />
+        <details
+          className="v-book-options"
+          key={year + "-options"}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") e.currentTarget.open = false;
+          }}
+        >
+          <summary aria-label="خيارات الكتاب">
+            <Ellipsis />
+          </summary>
+          <div>
+            <Book s={s} volume={volume} />
+            <Picker
+              s={s}
+              accept={imageTypes}
+              take={async (f) => {
+                const cover = await picture(f);
+                s.change({ ...s.latest(volume), cover });
+              }}
+            >
+              <ImagePlus />
+              {volume.cover ? "تغيير الغلاف" : "غلاف السنة"}
+            </Picker>
+          </div>
+        </details>
       </div>
       {query.trim() && (
         <div className="v-tools">
@@ -434,20 +503,6 @@ export function Library({
               ))}
             </div>
           )}
-          <div className="v-tools">
-            {volume.cover && <Photo p={volume.cover} />}
-            <Picker
-              s={s}
-              accept={imageTypes}
-              take={async (f) => {
-                const cover = await picture(f);
-                s.change({ ...s.latest(volume), cover });
-              }}
-            >
-              <ImagePlus />
-              {volume.cover ? "تغيير الغلاف" : "غلاف السنة"}
-            </Picker>
-          </div>
         </div>
         <div>
           {moments ? (

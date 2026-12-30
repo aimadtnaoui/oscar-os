@@ -1,3 +1,4 @@
+import { GoalImage } from "./GoalImage";
 import { ArrowUpLeft } from "lucide-react";
 import { byDay, type Entry } from "../../../shared/annual/model";
 import { groupAmounts } from "../../../shared/annual/reports";
@@ -11,7 +12,7 @@ export function Rows({ rows, context }: { rows: Entry[]; context: Context }) {
         .reverse()
         .map((e) => (
           <button key={e.id} onClick={() => context.inspect(e)}>
-            {e.photo && <img src={photoUrl(e.photo)} alt="" />}
+            {e.photo && <GoalImage src={photoUrl(e.photo)} alt="" />}
             <span>
               <strong>{title(e, context.book.entries)}</strong>
               <small>

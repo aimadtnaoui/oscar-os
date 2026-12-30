@@ -711,3 +711,92 @@ html:has(.a-drawer[open]) {
     width: 100%;
   }
 }
+.a-groups h2:has(.goal-fold) {
+  padding: 0;
+  border-color: var(--line);
+  margin-top: var(--s6);
+}
+.goal-fold {
+  width: 100%;
+  gap: var(--s3);
+  font-size: 1.04rem;
+  font-weight: 550;
+  color: var(--paper);
+  padding-block: var(--s2);
+  justify-content: flex-start;
+}
+.goal-fold small {
+  color: var(--quiet);
+}
+.goal-fold svg {
+  margin-inline-start: auto;
+  color: var(--muted);
+}
+.goal-fold[aria-expanded="false"] svg {
+  transform: rotate(180deg);
+}
+.a-groups .a-card {
+  gap: var(--s3);
+  padding-block: var(--s4);
+}
+.a-card .a-index {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--quiet);
+  background: var(--surface);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.a-index .a-art,
+.a-index .a-phone {
+  height: 100%;
+  width: 100%;
+  object-fit: contain;
+}
+.a-row .a-title small {
+  font-size: 0.83rem;
+}
+.a-card .a-mini {
+  width: min(31%, 196px);
+  font-size: 0.9rem;
+}
+.a-card .a-mini .a-bar {
+  font-size: 0.8rem;
+}
+.a-card .a-mini progress {
+  height: 3px;
+}
+.annual .a-feature {
+  background: var(--surface);
+  padding: clamp(12px, 2vw, 24px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.annual .a-danger,
+.annual [role="alert"] {
+  color: var(--danger);
+}
+@media (max-width: 540px) {
+  .a-head .a-count {
+    flex-basis: 100%;
+    font-size: 0.84rem;
+  }
+  .a-head .a-tools {
+    margin-inline-start: auto;
+  }
+  .a-card .a-mini {
+    font-size: 0.82rem;
+  }
+  .a-groups .a-card {
+    gap: var(--s2);
+  }
+  .a-card .a-index {
+    width: 36px;
+    height: 36px;
+  }
+  .a-row .a-title strong {
+    font-size: 0.98rem;
+  }
+}

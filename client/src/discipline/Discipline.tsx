@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Pencil,
+  Ellipsis,
   Plus,
 } from "lucide-react";
 import {
@@ -98,6 +99,7 @@ function Week({
         return inYear ? (
           <button
             key={label}
+            data-future={date > data.today || undefined}
             aria-current={date === data.today ? "date" : undefined}
             aria-pressed={day === date}
             aria-label={fullDate(date)}
@@ -190,26 +192,53 @@ function Book({ log, data }: { log: Log; data: Journal }) {
             return (
               <div key={h.id} className="habit-line" data-state={state}>
                 <Mark log={log} h={h} day={day} today={today} />
-                <button
-                  className="line-tool"
-                  aria-label={"تقويم " + name}
-                  title="تقويم العادة"
-                  onClick={() => open({ type: "calendar", id: h.id })}
+                <details
+                  name="habit-actions"
+                  className="habit-actions"
+                  onBlur={(e) => {
+                    if (
+                      e.relatedTarget &&
+                      !e.currentTarget.contains(e.relatedTarget)
+                    )
+                      e.currentTarget.open = false;
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.currentTarget.open = false;
+                      e.currentTarget.querySelector("summary")?.focus();
+                    }
+                  }}
                 >
-                  <CalendarDays size={19} />
-                </button>
-                {!h.last ? (
-                  <button
-                    className="line-tool"
-                    aria-label={"تعديل " + name}
-                    title="تعديل العادة"
-                    onClick={() => open({ type: "edit", id: h.id })}
+                  <summary aria-label={"خيارات " + name}>
+                    <Ellipsis size={20} />
+                  </summary>
+                  <div
+                    onClick={(e) =>
+                      e.currentTarget
+                        .closest("details")
+                        ?.removeAttribute("open")
+                    }
                   >
-                    <Pencil size={17} />
-                  </button>
-                ) : (
-                  <span className="line-tool" />
-                )}
+                    <button
+                      className="line-tool"
+                      aria-label={"تقويم " + name}
+                      title="تقويم العادة"
+                      onClick={() => open({ type: "calendar", id: h.id })}
+                    >
+                      <CalendarDays size={19} /> التقويم
+                    </button>
+                    {!h.last ? (
+                      <button
+                        className="line-tool"
+                        aria-label={"تعديل " + name}
+                        title="تعديل العادة"
+                        onClick={() => open({ type: "edit", id: h.id })}
+                      >
+                        <Pencil size={17} /> تعديل
+                      </button>
+                    ) : null}
+                  </div>
+                </details>
               </div>
             );
           })}

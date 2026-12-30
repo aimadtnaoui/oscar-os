@@ -1,3 +1,4 @@
+import { GoalImage } from "./GoalImage";
 import { createPortal } from "react-dom";
 import { useState, type FormEvent } from "react";
 import {
@@ -600,7 +601,7 @@ export function EntryForm({
       )}
       {v.photo && (
         <label className="a-check">
-          <img src={photoUrl(v.photo)} alt="الصورة الحالية" />
+          <GoalImage src={photoUrl(v.photo)} alt="الصورة الحالية" />
           <input
             type="checkbox"
             checked={without}

@@ -86,6 +86,7 @@ test("records and corrects discipline across the dashboard, calendar and mobile 
     await capture("mobile", 390, 844);
     const button = (name: string) =>
       page.getByRole("button", { name, exact: true });
+    await page.getByLabel("خيارات الصلاة").click();
     await button("تقويم الصلاة").click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
@@ -111,9 +112,11 @@ test("records and corrects discipline across the dashboard, calendar and mobile 
     await button("الاثنين").click();
     await button("حفظ العادة").click();
     await expect(marks).toHaveCount(6);
+    await page.getByLabel("خيارات اختبار").click();
     await button("تعديل اختبار").click();
     await page.getByLabel("اسم العادة").fill("تجربة");
     await button("حفظ التعديلات").click();
+    await page.getByLabel("خيارات تجربة").click();
     await button("تعديل تجربة").click();
     await button("حذف العادة").click();
     await button("تأكيد الحذف").click();

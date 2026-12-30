@@ -153,6 +153,30 @@ export default function Evolution({
   return (
     <section className="ev" aria-busy={loading}>
       <div className="ev-head">
+        <div className="ev-selects">
+          <select
+            aria-label="المجال"
+            value={axis}
+            onChange={(e) => change({ axis: e.target.value as Axis })}
+          >
+            {labels.map((a) => (
+              <option key={a} value={a}>
+                {axes[a]}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="المؤشر"
+            value={m}
+            onChange={(e) => select(e.target.value as Metric)}
+          >
+            {metrics.map((k) => (
+              <option key={k} value={k}>
+                {registry[k].title}
+              </option>
+            ))}
+          </select>
+        </div>
         <div className="ev-tabs">
           {labels.map((a) => (
             <button

@@ -1,3 +1,4 @@
+import { GoalImage } from "./GoalImage";
 import { nextSession } from "../../../shared/annual/dashboard";
 import { useState } from "react";
 import { Pencil, Plus, History } from "lucide-react";
@@ -289,7 +290,7 @@ function Growth({ rows, goal, context: { show, inspect } }: Props) {
           return (
             <div className="a-measure" key={e.id}>
               <button className="a-line" onClick={() => inspect(e)}>
-                {e.photo && <img src={photoUrl(e.photo)} alt="" />}
+                {e.photo && <GoalImage src={photoUrl(e.photo)} alt="" />}
                 {e.name}
                 <bdi>
                   {group
@@ -360,7 +361,7 @@ function SetupArchive({ context }: { context: Context }) {
           <h3>{a.year}</h3>
           {a.items.map((e) => (
             <p key={e.id}>
-              {e.photo && <img src={photoUrl(e.photo)} alt="" />}
+              {e.photo && <GoalImage src={photoUrl(e.photo)} alt="" />}
               {e.day} · {kinds[e.kind]} · {e.name ?? e.category}{" "}
               {e.amount && mad(e.amount)}
             </p>
@@ -642,7 +643,7 @@ export function Details({
         <div className="a-gallery">
           {photos.map((e) => (
             <button key={e.id} onClick={() => context.inspect(e)}>
-              <img
+              <GoalImage
                 loading="lazy"
                 src={photoUrl(e.photo!)}
                 alt={e.category ?? e.name}

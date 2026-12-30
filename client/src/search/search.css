@@ -33,7 +33,15 @@ dialog.finder {
 .finder .find-input:focus {
   border-color: var(--gold);
 }
-.find-filters,
+.find-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(100px, 32%);
+  gap: 8px;
+}
+.find-filters select:only-child {
+  grid-column: 1/-1;
+}
+
 .find-modes {
   display: flex;
   gap: 10px;
@@ -45,10 +53,6 @@ dialog.finder {
 .find-modes [aria-pressed="true"] {
   color: var(--gold);
   border-bottom: 1px solid;
-}
-.find-filters input {
-  width: 39%;
-  flex-shrink: 0;
 }
 .find-list {
   margin-top: 16px;
@@ -99,4 +103,26 @@ dialog.finder {
   .content header:has(.find-trigger) {
     flex-wrap: wrap;
   }
+}
+.find-group h3,
+.notices h3 {
+  font-size: 0.87rem;
+  font-weight: 500;
+  color: var(--gold);
+  padding-block: var(--s3);
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+.find-group + .find-group {
+  margin-top: var(--s4);
+}
+.find-result span {
+  min-width: 0;
+}
+.find-list .find-result {
+  padding: var(--s4) var(--s2);
+  gap: var(--s3);
+}
+.find-list .find-result small {
+  color: var(--muted);
 }

@@ -60,6 +60,7 @@ export function Ledger({ context, rows }: LedgerProps) {
             return (
               <button
                 key={e.id}
+                data-legacy={e.kind === "legacy" || undefined}
                 data-flow={delta > 0n ? "in" : delta < 0n ? "out" : "neutral"}
                 onClick={() => context.inspect(e)}
               >
@@ -289,7 +290,7 @@ function Obligations({
     .filter((g) => g.mode === "team" && staff.some((s) => s.goal === g.id));
   return (
     <>
-      <details>
+      <details className="debt-summary">
         <summary>الديون القائمة · {mad(totals.debt)}</summary>
         {debts.length === 0 && <p>لا توجد دفعات متبقية.</p>}
         {debts.map((e) => (
@@ -422,45 +423,47 @@ export function Finance({
       </div>
       {tab === 0 && (
         <>
-          <div className="a-cash">
-            <div>
-              <span>الرصيد النقدي</span>
-              <strong>
-                <bdi>{mad(totals.cash)}</bdi>
-              </strong>
+          <div className="f-summary">
+            <div className="a-cash">
+              <div>
+                <span>الرصيد النقدي</span>
+                <strong>
+                  <bdi>{mad(totals.cash)}</bdi>
+                </strong>
+              </div>
+              {goal && (
+                <div className="f-target">
+                  <span>
+                    الهدف السنوي · <bdi>{mad(target)}</bdi>
+                  </span>
+                  <Bar percent={rate(totals.cash, target)} />
+                  <small>
+                    {totals.cash >= target ? (
+                      "بلغت الرصيد المستهدف"
+                    ) : (
+                      <>
+                        المتبقي <bdi>{mad(target - totals.cash)}</bdi>
+                      </>
+                    )}
+                  </small>
+                </div>
+              )}
             </div>
-            {goal && (
-              <div className="f-target">
-                <span>
-                  الهدف السنوي · <bdi>{mad(target)}</bdi>
-                </span>
-                <Bar percent={rate(totals.cash, target)} />
-                <small>
-                  {totals.cash >= target ? (
-                    "بلغت الرصيد المستهدف"
-                  ) : (
-                    <>
-                      المتبقي <bdi>{mad(target - totals.cash)}</bdi>
-                    </>
-                  )}
-                </small>
-              </div>
-            )}
-          </div>
-          <div className="f-stats">
-            {(
-              [
-                ["الدخل المكتسب", totals.earned],
-                ["المصاريف", totals.spent],
-                ["الدين المتبقي", totals.debt],
-              ] as const
-            ).map(([name, value]) => (
-              <div key={name}>
-                <small>{name}</small>
-                <bdi>{mad(value)}</bdi>
-              </div>
-            ))}
-          </div>
+            <div className="f-stats">
+              {(
+                [
+                  ["الدخل المكتسب", totals.earned],
+                  ["المصاريف", totals.spent],
+                  ["الدين المتبقي", totals.debt],
+                ] as const
+              ).map(([name, value]) => (
+                <div key={name}>
+                  <small>{name}</small>
+                  <bdi>{mad(value)}</bdi>
+                </div>
+              ))}
+            </div>
+          </div>{" "}
           {controls}
           <div className="f-line">
             <h2>أحدث العمليات</h2>

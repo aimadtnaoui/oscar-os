@@ -1,3 +1,4 @@
+import { GoalImage } from "./GoalImage";
 import { useHold } from "../history/controls";
 import { useTarget } from "../search/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -47,6 +48,19 @@ import { Dashboard } from "./Dashboard";
 import type { Settings } from "../../../shared/workspace";
 
 type Score = ReturnType<typeof progress>;
+const countLabels: Partial<Record<Goal["mode"], string>> = {
+  members: "عضوية",
+  collection: "قطعة",
+  team: "موظف",
+  platforms: "منصة",
+  steps: "مهمة",
+};
+function showScore(g: Goal, p: Score) {
+  if (p.unit === "money") return mad(p.value);
+  const value = number(p.value);
+  const label = countLabels[g.mode];
+  return label ? value + " " + label : value;
+}
 export function Featured({
   goal: g,
   score: p,
@@ -108,6 +122,7 @@ function Board({
   busy: boolean;
 }) {
   const [order, setOrder] = useState(false);
+  const [folded, fold] = useState<string[]>([]);
   const [issue, setIssue] = useState("");
   const goals = book.entries
     .filter(isGoal)
@@ -198,71 +213,84 @@ function Board({
             return (
               <section key={area}>
                 <h2>
-                  {label}
-                  <small>{String(group.length).padStart(2, "0")}</small>
+                  <button
+                    className="goal-fold"
+                    aria-expanded={!folded.includes(area)}
+                    onClick={() =>
+                      fold((all) =>
+                        all.includes(area)
+                          ? all.filter((a) => a !== area)
+                          : [...all, area],
+                      )
+                    }
+                  >
+                    {label}
+                    <small>{String(group.length).padStart(2, "0")}</small>
+                    <ChevronUp size={16} />
+                  </button>
                 </h2>
-                {group.map(({ g, p }, i) => {
-                  const fmt = p.unit === "money" ? mad : number;
-                  return (
-                    <div key={g.id} className="a-row">
-                      <button className="a-card" onClick={() => open(g)}>
-                        <span className="a-index">
-                          {g.photo || g.art ? (
-                            <Art goal={g} />
-                          ) : (
-                            String(i + 1).padStart(2, "0")
-                          )}
-                        </span>
-                        <span className="a-title">
-                          <strong>{g.name}</strong>
-                          <small>
-                            {p.done
-                              ? "مكتمل"
-                              : p.blocked
-                                ? "متعثر"
-                                : p.label || modes[g.mode]}
-                            {g.priority === "high"
-                              ? " · أولوية عالية"
-                              : g.priority === "low"
-                                ? " · أولوية منخفضة"
-                                : ""}
-                          </small>
-                        </span>
-                        {p.unit !== "text" && (
-                          <span className="a-mini">
-                            <bdi>{fmt(p.value)}</bdi>
-                            <Bar
-                              percent={
-                                p.done && g.mode === "purchase"
-                                  ? null
-                                  : p.percent
-                              }
-                            />
+                {!folded.includes(area) &&
+                  group.map(({ g, p }, i) => {
+                    return (
+                      <div key={g.id} className="a-row">
+                        <button className="a-card" onClick={() => open(g)}>
+                          <span className="a-index">
+                            {g.photo || g.art ? (
+                              <Art goal={g} />
+                            ) : (
+                              String(i + 1).padStart(2, "0")
+                            )}
                           </span>
+                          <span className="a-title">
+                            <strong>{g.name}</strong>
+                            <small>
+                              {p.done
+                                ? "مكتمل"
+                                : p.blocked
+                                  ? "متعثر"
+                                  : p.label || modes[g.mode]}
+                              {g.priority === "high"
+                                ? " · أولوية عالية"
+                                : g.priority === "low"
+                                  ? " · أولوية منخفضة"
+                                  : ""}
+                            </small>
+                          </span>
+                          {p.unit !== "text" && (
+                            <span className="a-mini">
+                              <bdi>{showScore(g, p)}</bdi>
+                              <Bar
+                                percent={
+                                  p.done && g.mode === "purchase"
+                                    ? null
+                                    : p.percent
+                                }
+                              />
+                            </span>
+                          )}
+                          {!order && <ChevronLeft size={16} />}
+                        </button>
+                        {order && (
+                          <div>
+                            <button
+                              disabled={busy || i === 0}
+                              aria-label="رفع"
+                              onClick={() => move(g, group[i - 1]!.g)}
+                            >
+                              <ChevronUp size={19} />
+                            </button>
+                            <button
+                              disabled={busy || i === group.length - 1}
+                              aria-label="خفض"
+                              onClick={() => move(g, group[i + 1]!.g)}
+                            >
+                              <ChevronDown size={19} />
+                            </button>
+                          </div>
                         )}
-                        {!order && <ChevronLeft size={16} />}
-                      </button>
-                      {order && (
-                        <div>
-                          <button
-                            disabled={busy || i === 0}
-                            aria-label="رفع"
-                            onClick={() => move(g, group[i - 1]!.g)}
-                          >
-                            <ChevronUp size={19} />
-                          </button>
-                          <button
-                            disabled={busy || i === group.length - 1}
-                            aria-label="خفض"
-                            onClick={() => move(g, group[i + 1]!.g)}
-                          >
-                            <ChevronDown size={19} />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+                      </div>
+                    );
+                  })}
               </section>
             );
           })}
@@ -282,7 +310,9 @@ function RecordDetail({
   const parent = context.book.entries.find((r) => r.id === e.goal);
   return (
     <div className="a-version">
-      {e.photo && <img src={photoUrl(e.photo)} alt={e.name ?? "صورة خاصة"} />}
+      {e.photo && (
+        <GoalImage src={photoUrl(e.photo)} alt={e.name ?? "صورة خاصة"} />
+      )}
       <strong>{title(e, context.book.entries)}</strong>
       <p>
         {[

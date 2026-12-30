@@ -59,7 +59,9 @@ export default function Vault() {
     const leave = (e: MouseEvent) => {
       if (
         !(e.target instanceof Element) ||
-        !e.target.closest("nav a,.exit button,.notice-link,.find-result")
+        !e.target.closest(
+          "nav a,.mobile-settings,.exit button,.notice-link,.find-result",
+        )
       )
         return;
       if (s.dirty || s.activity) {
@@ -106,7 +108,7 @@ export default function Vault() {
       <div className="v-line v-meta">
         <span>{group === "vision" ? "VISION BOARD" : group.toUpperCase()}</span>
         <small role="status">{s.status}</small>
-        {usage && (
+        {usage && (s.activity || s.error) && (
           <small title="المساحة مشتركة وقد يتغير المتاح الفعلي" dir="rtl">
             متاح تقديريًا <bdi dir="ltr">{bytes(usage.available)}</bdi>
             <meter min={0} max={usage.capacity} value={usage.used} />

@@ -1,6 +1,8 @@
 import { useTarget } from "../search/navigation";
 import { useState } from "react";
 import {
+  SlidersHorizontal,
+  Image,
   Archive,
   ArchiveRestore,
   Star,
@@ -264,6 +266,7 @@ export function Collections({
   s: Shelf;
   collection: "ideas" | "future";
 }) {
+  const [advanced, expand] = useState(false);
   const ideas = collection === "ideas";
   const target = useTarget();
   const initial =
@@ -353,13 +356,24 @@ export function Collections({
           إضافة
         </button>
       </form>
-      <div className="v-tools">
+      <div className="v-tools v-filters" data-expanded={!ideas || advanced}>
         <input
           type="search"
-          placeholder="بحث"
+          placeholder={ideas ? "بحث في الأفكار" : "بحث في الأمنيات"}
           value={q}
           onChange={(e) => search(e.target.value)}
         />
+        {ideas && (
+          <button
+            className="v-advanced"
+            aria-expanded={advanced}
+            onClick={() => expand(!advanced)}
+          >
+            <SlidersHorizontal />
+            المرشحات{" "}
+            {[tag, status, stage, priority].filter(Boolean).length || ""}
+          </button>
+        )}
         <select
           aria-label="حسب التصنيف"
           value={tag}
@@ -413,12 +427,17 @@ export function Collections({
                   aria-pressed={d === r}
                   onClick={() => set(r.id)}
                 >
+                  {!photo && r.kind === "wish" && <Image aria-hidden="true" />}
                   {photo && (
                     <img loading="lazy" alt="" src={fileURL(photo.thumb)} />
                   )}
                   <span dir="auto">
                     {r.title || "بلا عنوان"}
-                    <small>{tags.labels[r.category] ?? r.category}</small>
+                    <small>
+                      {tags.labels[r.category] ?? r.category}
+                      {r.kind === "wish" &&
+                        (r.done ? " · محققة" : " · لم تتحقق")}
+                    </small>
                   </span>
                   {r.kind === "idea"
                     ? r.favorite && <Star />

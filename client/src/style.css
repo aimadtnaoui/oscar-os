@@ -1,13 +1,24 @@
 :root {
   font-family: "Manrope Variable", "IBM Plex Sans Arabic", sans-serif;
   color-scheme: dark;
-  --black: #0c0d0d;
-  --paper: #f5f2ea;
-  --gold: #dfbc75;
-  --accent: #d4af37;
-  --muted: #a3a29f;
-  --line: #ffffff1c;
-  --surface: #171818;
+  --black: #0b0d0c;
+  --surface: #151716;
+  --line: #2a2d2b;
+  --paper: #f2efe8;
+  --muted: #b8b5ad;
+  --quiet: #8e8b84;
+  --gold: #ddbb74;
+  --accent: var(--gold);
+  --success: #8fbf8a;
+  --danger: #e07a6e;
+  --radius: 8px;
+  --tap: 44px;
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s6: 24px;
+  --s8: 32px;
   --ease: 200ms ease;
   color: var(--paper);
   background: var(--black);
@@ -374,7 +385,7 @@ dialog .primary {
 /* Persistent workspace */
 .workspace {
   display: grid;
-  grid-template-columns: clamp(224px, 19vw, 290px) minmax(0, 1fr);
+  grid-template-columns: clamp(208px, 20vw, 240px) minmax(0, 1fr);
   min-height: 100svh;
 }
 aside {
@@ -448,8 +459,8 @@ nav small {
   gap: 14px;
 }
 .content {
-  width: min(100%, 1300px);
-  padding: 40px clamp(28px, 5.4vw, 92px);
+  width: min(100%, 1512px);
+  padding: 24px clamp(24px, 4vw, 64px) 56px;
   margin-inline: auto;
   min-width: 0;
 }
@@ -956,4 +967,237 @@ select {
   line-height: 1.9;
   font-size: 0.95rem;
   padding-block: 4px 10px;
+}
+
+/* Workspace rhythm and touch targets. */
+.workspace {
+  font-variant-numeric: tabular-nums;
+  --rail: clamp(12px, 4vw, 24px);
+}
+.workspace :where(button, summary, select, a):not(.v-layer) {
+  min-block-size: var(--tap);
+}
+.workspace :where(button, summary):not(.v-layer) {
+  min-inline-size: var(--tap);
+}
+.workspace :where(a, summary, button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.workspace summary {
+  cursor: pointer;
+  align-content: center;
+}
+.workspace :where(input, select, textarea) {
+  accent-color: var(--gold);
+}
+.workspace :where(input, textarea)::placeholder {
+  color: var(--quiet);
+  opacity: 1;
+}
+.workspace
+  :where(
+    input:not([type]),
+    input:is(
+      [type="text"],
+      [type="number"],
+      [type="password"],
+      [type="date"],
+      [type="search"]
+    ),
+    select
+  ) {
+  min-block-size: var(--tap);
+}
+.workspace button:disabled {
+  cursor: default;
+}
+.workspace .content > header {
+  background: var(--black);
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  column-gap: var(--s4);
+  padding-block: var(--s2) var(--s4);
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  border-bottom: 1px solid var(--line);
+}
+.content > header > .brand,
+.mobile-settings,
+.year-slot:empty {
+  display: none;
+}
+.workspace .content header h1 {
+  font-size: clamp(1.35rem, 2vw, 1.85rem);
+  font-weight: 600;
+}
+.content .notice-controls {
+  gap: var(--s1);
+}
+.content .notice-controls :is(.notice-bell, .find-trigger, .mobile-settings) {
+  width: var(--tap);
+  height: var(--tap);
+  color: var(--muted);
+  place-items: center;
+}
+.content
+  .notice-controls
+  :is(.notice-bell, .find-trigger, .mobile-settings):is(
+    :hover,
+    [aria-current]
+  ) {
+  color: var(--gold);
+}
+.workspace .content .feedback:empty {
+  min-height: 0;
+  padding: 0;
+  margin-bottom: var(--s6);
+}
+.workspace .content .feedback:not(:empty) {
+  color: var(--success);
+  padding-block: var(--s2);
+}
+.workspace .year-picker {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: var(--radius);
+  gap: var(--s2);
+}
+.workspace .logout {
+  color: var(--muted);
+}
+.workspace .logout:hover,
+.workspace .warning {
+  color: var(--danger);
+}
+.workspace aside {
+  background: #101211;
+}
+.workspace nav a {
+  padding: var(--s3) var(--s4);
+  gap: var(--s3);
+}
+.workspace nav a[aria-current] {
+  color: var(--gold);
+}
+.workspace dialog:not(.v-reader) {
+  background: var(--surface);
+  border-color: var(--line);
+}
+.preferences {
+  margin-inline: auto;
+  max-width: 940px;
+}
+.preferences h2 {
+  color: var(--paper);
+  font-size: 1.16rem;
+  font-weight: 600;
+}
+.preferences h2:not(:first-child) {
+  margin-top: var(--s8);
+}
+.preferences .storage {
+  margin-block: var(--s8);
+}
+.storage div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.storage meter {
+  width: 100%;
+  height: 14px;
+  accent-color: var(--gold);
+}
+.storage meter::-webkit-meter-bar {
+  background: var(--line);
+  border: none;
+}
+.storage meter::-webkit-meter-optimum-value {
+  background: var(--gold);
+}
+@media (max-width: 880px) {
+  .workspace aside {
+    padding: 0;
+    background: none;
+  }
+  .workspace aside .brand,
+  .workspace nav a[href="#settings"] {
+    display: none;
+  }
+  .workspace nav {
+    background: #101211;
+    z-index: 4;
+  }
+  .workspace nav a {
+    gap: var(--s1);
+    padding: 10px 0;
+    min-height: 64px;
+  }
+  .workspace nav small {
+    font-size: clamp(0.75rem, 3.2vw, 0.88rem);
+  }
+  .workspace .content {
+    padding: 0 var(--rail) calc(92px + env(safe-area-inset-bottom));
+  }
+  .content > header > .brand {
+    display: flex;
+    font-size: 0.8rem;
+    gap: 6px;
+  }
+  .content > header > .brand img {
+    width: 28px;
+    height: 28px;
+  }
+  .content .notice-controls .mobile-settings {
+    display: grid;
+  }
+  .workspace .content > header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--s1) 0;
+    padding-block: var(--s1) var(--s2);
+  }
+  .workspace .content > header > h1 {
+    grid-row: 2;
+    grid-column: 1/-1;
+    line-height: 44px;
+  }
+  .year-slot {
+    grid-row: 2;
+    grid-column: 2;
+    justify-self: end;
+  }
+  .workspace .year-picker {
+    padding-inline: 12px;
+    font-size: 0.9rem;
+  }
+  .workspace .year-picker svg:first-child {
+    display: none;
+  }
+  .notice-controls {
+    grid-area: 1 / 2;
+    justify-self: end;
+  }
+  .workspace .content .feedback:empty {
+    margin-bottom: var(--s4);
+  }
+}
+@media (max-width: 389px) {
+  .content > header > .brand span {
+    display: none;
+  }
+  .content .notice-controls {
+    gap: 0;
+  }
+}
+@media (max-width: 350px) {
+  .workspace .content header h1 {
+    font-size: 1.2rem;
+  }
 }
