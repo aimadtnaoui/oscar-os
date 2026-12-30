@@ -1,3 +1,4 @@
+import { GoalImage } from "./GoalImage";
 import { useState } from "react";
 import {
   ArrowDownLeft,
@@ -85,6 +86,13 @@ function SummaryPanel({
   return (
     <section className="d-summary">
       <Landscape />
+      {book.today.slice(0, 4) !== String(book.year) && (
+        <p className="d-period">
+          {Number(book.today.slice(0, 4)) < book.year
+            ? "معاينة سنة " + book.year + " · تبدأ في 1 يناير " + book.year
+            : "سجل سنة " + book.year}
+        </p>
+      )}
       <div className="d-cash">
         <a href="#finance">
           الرصيد النقدي <ArrowLeft size={15} />
@@ -109,7 +117,7 @@ function SummaryPanel({
         )}
       </div>
       <div className="d-time">
-        <Dial settings={settings} />
+        <Dial settings={settings} showCity={false} />
         <div>
           <span>مسار السنة</span>
           <bdi dir="ltr">
@@ -487,7 +495,7 @@ function Groups({ context, month }: { context: Context; month: string }) {
             {list.map(({ group, value, growth, from }) => (
               <div key={group.id} className="d-group">
                 {group.photo ? (
-                  <img src={photoUrl(group.photo)} alt="" />
+                  <GoalImage src={photoUrl(group.photo)} alt="" />
                 ) : (
                   <UsersRound size={20} />
                 )}

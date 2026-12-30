@@ -2,7 +2,13 @@ import { useEffect, useState } from "react";
 import { localTime } from "./time";
 import type { Settings } from "../../shared/workspace";
 
-export function Dial({ settings }: { settings?: Settings }) {
+export function Dial({
+  settings,
+  showCity = true,
+}: {
+  settings?: Settings;
+  showCity?: boolean;
+}) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 10000);
@@ -21,8 +27,12 @@ export function Dial({ settings }: { settings?: Settings }) {
     <div className="clock">
       <time dir="ltr">{time}</time>
       <div className="calendar">
-        <bdi>{city}</bdi>
-        <i />
+        {showCity && (
+          <>
+            <bdi>{city}</bdi>
+            <i />
+          </>
+        )}
         {date}
       </div>
     </div>

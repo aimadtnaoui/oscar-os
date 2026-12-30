@@ -1,3 +1,4 @@
+import { GoalImage } from "../annual/GoalImage";
 import { useState } from "react";
 import { weekday } from "../../../shared/discipline";
 import {
@@ -91,7 +92,7 @@ function Photos({ list }: { list: NonNullable<Frame["photos"]> }) {
               </option>
             ))}
           </select>
-          <img
+          <GoalImage
             alt={photo.label + " " + photo.day}
             src={photoUrl(photo.id)}
             loading="lazy"

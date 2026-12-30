@@ -332,3 +332,61 @@
     padding-inline-start: 4px;
   }
 }
+.f-summary {
+  background: var(--surface);
+  padding: var(--s6) var(--s6) 0;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+}
+.f-summary .a-cash {
+  padding-top: 0;
+  padding-bottom: var(--s4);
+}
+.f-summary .f-stats {
+  border-bottom: none;
+}
+.f-summary .f-stats > div:last-child bdi {
+  color: var(--gold);
+}
+.f-ledger .f-in {
+  color: var(--success);
+}
+.finance .debt-summary summary {
+  font-weight: 550;
+  color: var(--paper);
+}
+.f-ledger [data-legacy] .f-title small {
+  color: var(--gold);
+}
+.f-ledger [data-legacy] > bdi small {
+  color: var(--muted);
+}
+@media (max-width: 680px) {
+  .f-summary {
+    padding: var(--s4) var(--s3) 0;
+  }
+  .f-summary .f-stats small,
+  .f-summary .f-stats bdi {
+    font-size: clamp(0.75rem, 3.28vw, 0.95rem);
+  }
+  .finance .f-tabs button {
+    font-size: clamp(0.75rem, 3.36vw, 0.9rem);
+    padding: 0 0 4px;
+  }
+  .finance .f-actions {
+    gap: var(--s2);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .finance .f-actions select {
+    grid-column: 1/-1;
+    width: 100%;
+  }
+  .finance .f-actions button {
+    width: 100%;
+    font-size: 0.9rem;
+  }
+  .finance .f-ledger .f-title small {
+    margin: 0;
+  }
+}

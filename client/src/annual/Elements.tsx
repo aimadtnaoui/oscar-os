@@ -1,3 +1,4 @@
+import { GoalImage } from "./GoalImage";
 import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { photoUrl } from "./common";
@@ -5,7 +6,7 @@ import type { Goal } from "../../../shared/annual/model";
 export function Art({ goal: g }: { goal: Goal }) {
   if (g.photo || g.art === "car")
     return (
-      <img
+      <GoalImage
         className="a-art"
         src={g.photo ? photoUrl(g.photo) : "/motor.webp"}
         alt={g.name}

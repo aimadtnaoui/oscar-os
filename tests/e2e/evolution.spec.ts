@@ -65,7 +65,9 @@ test("evolution reads corrected entries, isolates access and persists display pr
   await capture("evolution-mobile", 375, 812);
   await button("الفترة السابقة").click();
   await expect(page.locator(".ev-range")).toContainText("2027-03-01");
-  await button("الأهداف السنوية").click();
+  await page
+    .getByLabel("المجال", { exact: true })
+    .selectOption({ label: "الأهداف السنوية" });
   await expect(page.locator(".ev-empty")).toBeVisible();
   await button("تخصيص المؤشرات").click();
   await page.getByLabel("الفترة الافتراضية").selectOption("month");
@@ -79,7 +81,12 @@ test("evolution reads corrected entries, isolates access and persists display pr
   await expect(page.getByText("تم حفظ التفضيلات")).toBeVisible();
   await page.reload();
   await expect(page.locator(".ev-main h2")).toHaveText("المداخيل والمصاريف");
-  await expect(button("مجموعات فيسبوك")).toHaveCount(0);
+  await expect(
+    page
+      .getByLabel("المجال", { exact: true })
+      .locator("option")
+      .filter({ hasText: "مجموعات فيسبوك" }),
+  ).toHaveCount(0);
   await expect(button("شهر")).toHaveAttribute("aria-pressed", "true");
   await capture("evolution-small", 320, 680);
   expect((await query({ revision: 0, save: arrange() })).status()).toBe(409);

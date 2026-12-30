@@ -104,3 +104,77 @@ test("annual records persist across the authenticated goals and finance views", 
   await button("حفظ دفع راتب").click();
   await expect(dialog.locator(".a-slip").first()).toContainText("مدفوع");
 });
+
+test("goal photos load in bounded batches with one retry and an accessible fallback", async ({
+  page,
+  annual: { origin },
+}) => {
+  await page.locator(".a-empty").waitFor();
+  const jpeg = (
+    await page.screenshot({
+      type: "jpeg",
+      clip: { x: 0, y: 0, width: 32, height: 32 },
+    })
+  ).toString("base64");
+  const photos: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    const request = randomUUID();
+    photos.push(request);
+    const response = await page.request.post(origin + "/api/annual", {
+      headers: { origin, "X-Oscar": "1" },
+      data: {
+        year: 2027,
+        request,
+        revision: i,
+        jpeg,
+        put: {
+          id: randomUUID(),
+          kind: "goal",
+          mode: "purchase",
+          name: "صورة " + i,
+          amount: "70000",
+          area: "life",
+          photo: request,
+        },
+      },
+    });
+    expect(response.ok()).toBe(true);
+  }
+  const counts = new Map<string, number>();
+  let pending = 0,
+    peak = 0;
+  await page.route("**/api/annual/image/**", async (route) => {
+    const id = new URL(route.request().url()).pathname.split("/").at(-1)!;
+    const n = (counts.get(id) ?? 0) + 1;
+    counts.set(id, n);
+    pending++;
+    peak = Math.max(peak, pending);
+    try {
+      if (id === photos[1] || (id === photos[0] && n === 1))
+        await route.fulfill({ status: 500 });
+      else await route.fulfill({ response: await route.fetch() });
+    } finally {
+      pending--;
+    }
+  });
+  await page.reload();
+  await expect(page.locator(".a-index svg[aria-label^='تعذر']")).toHaveCount(1);
+  await expect
+    .poll(() =>
+      page
+        .locator(".a-index img")
+        .evaluateAll(
+          (imgs) =>
+            imgs.filter((i) => (i as HTMLImageElement).naturalWidth > 0).length,
+        ),
+    )
+    .toBe(5);
+  expect(peak).toBeLessThanOrEqual(2);
+  expect(counts.get(photos[0]!)).toBe(2);
+  expect(counts.get(photos[1]!)).toBe(2);
+  const fold = page.locator(".goal-fold").first();
+  await fold.click();
+  await expect(page.locator(".a-row")).toHaveCount(0);
+  await fold.click();
+  await expect(page.locator(".a-row")).toHaveCount(6);
+});
