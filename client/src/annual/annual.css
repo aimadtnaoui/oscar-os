@@ -817,3 +817,19 @@ html:has(.a-drawer[open]) {
   background: #fff;
   pointer-events: none;
 }
+
+.a-trajectory:has(.a-required) .mp-plot output,
+.a-planned-only .mp-chart figcaption span:first-child {
+  display: none;
+}
+.a-trajectory .mp-plot {
+  cursor: crosshair;
+  touch-action: pan-y pinch-zoom;
+}
+.a-trajectory .a-required {
+  display: block;
+  text-align: center;
+  font-size: 0.9rem;
+  color: var(--muted);
+  padding-bottom: 8px;
+}

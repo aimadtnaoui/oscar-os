@@ -1,5 +1,4 @@
-import { annualSeries } from "../../../shared/annual/trajectory";
-import { PaceChart } from "../monthly/Chart";
+import { AnnualChart } from "./AnnualChart";
 import { annualPace } from "../../../shared/monthly";
 import { GoalImage } from "./GoalImage";
 import { nextSession } from "../../../shared/annual/dashboard";
@@ -25,14 +24,7 @@ import {
 import { anchor, periods, versionAt } from "../../../shared/discipline";
 import { useJournal } from "../discipline/useJournal";
 import { request } from "../access";
-import {
-  countLabels,
-  mad,
-  photoUrl,
-  units,
-  number,
-  type Context,
-} from "./common";
+import { mad, photoUrl, units, number, type Context } from "./common";
 import { Rows, Breakdown } from "./Rows";
 
 export function Bar({
@@ -57,19 +49,16 @@ export function Bar({
     </div>
   );
 }
-export function Summary({
+function Summary({
   goal: g,
-  context,
+  book,
+  score: p,
 }: {
   goal: Goal;
-  context: Context;
+  book: Context["book"];
+  score: ReturnType<typeof progress>;
 }) {
-  const p = progress(g, context.book, context.totals);
   const fmt = p.unit === "money" ? mad : number;
-  const series =
-    p.percent === null
-      ? undefined
-      : annualSeries(g, context.book, context.totals.ledger);
   return (
     <div className="a-summary">
       {p.label && <span>{p.label}</span>}
@@ -104,19 +93,7 @@ export function Summary({
       {g.mode === "purchase" && p.done && p.percent !== null && (
         <p>نسبة الثمن من الميزانية</p>
       )}
-      <Bar pace={annualPace(g, context.book)} percent={p.percent} />
-      {series && (
-        <PaceChart
-          key={g.id}
-          {...series}
-          target={String(p.target)}
-          format={(v) =>
-            p.unit === "money"
-              ? mad(v)
-              : number(BigInt(v)) + " " + (countLabels[g.mode] ?? "")
-          }
-        />
-      )}
+      <Bar pace={annualPace(g, book)} percent={p.percent} />
     </div>
   );
 }
@@ -504,6 +481,7 @@ export function Details({
   const { book, show } = context;
   const rows = goalEntries(book.entries, goal).sort(byDay);
   const mode = goal.mode;
+  const score = progress(goal, book, context.totals);
   const props = { rows, goal, context };
   const [kind, setKind] = useState<Kind>(actions[mode][0]!);
   const [filter, setFilter] = useState("");
@@ -534,7 +512,7 @@ export function Details({
           التعديلات
         </button>
       </div>
-      <Summary goal={goal} context={context} />
+      <Summary goal={goal} book={book} score={score} />
       {goal.note && <p>{goal.note}</p>}
       {goal.model && <p>{goal.model}</p>}
       {mode === "income" && (
@@ -589,6 +567,7 @@ export function Details({
           تسجيل
         </button>
       </div>
+      <AnnualChart key={goal.id} goal={goal} score={score} context={context} />
       {mode === "team" && hasStaff && <Payroll {...props} />}
       {mode === "debt" && <Debts {...props} />}
       {mode === "support" && <Parents {...props} />}
