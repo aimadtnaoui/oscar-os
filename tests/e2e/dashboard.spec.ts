@@ -191,7 +191,18 @@ test("dashboard uses live journals for shortcuts, pins, habit marks and detail l
   await expect(page.locator(".f-tabs [aria-pressed=true]")).toHaveText(
     "العمليات",
   );
-  await expect(
-    page.locator(".f-ledger button").filter({ hasText: "250 درهم" }),
-  ).toHaveCount(1);
+  // Multiple distinct entries display 250 after truncation. Identify the
+  // treatment by name and date, then verify its original centimes as well.
+  const treatment = page.locator(".f-ledger button").filter({
+    has: page.getByText("عناية", { exact: true }),
+    hasText: "2027-04-15",
+  });
+  await expect(treatment).toHaveCount(1);
+  await expect(treatment.locator("bdi[dir=ltr]")).toHaveText("-250 درهم");
+  const book = bookSchema.parse(await (await post({ year })).json());
+  expect(
+    book.entries.filter(
+      (e) => e.kind === "treatment" && e.day === "2027-04-15",
+    ),
+  ).toMatchObject([{ name: "عناية", amount: "25050" }]);
 });
