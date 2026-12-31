@@ -1,3 +1,5 @@
+import { localDay } from "../../../shared/discipline.js";
+import { milestones } from "../monthly/awards.js";
 import { monthlyInput } from "../../../shared/monthly.js";
 import { monthly } from "../monthly/store.js";
 import { expireStaged, cleanRemoved } from "../vault/attachments.js";
@@ -209,7 +211,12 @@ export function ownerRoutes(access?: OwnerAccess) {
           [key, Date.now()],
         );
         if (!sessions.length) return null;
-        return search(c, parsed.data, () => res.destroyed);
+        return search(
+          c,
+          parsed.data,
+          () => res.destroyed,
+          localDay(access.clock?.() ?? new Date()),
+        );
       }),
     );
     if (!hits) return reject(res, 401, "AUTH_REQUIRED");
@@ -270,6 +277,13 @@ export function ownerRoutes(access?: OwnerAccess) {
     journalResponse(req, res, result);
   });
 
+  routes.post(["/evolution/records", "/annual/awards"], async (req, res) => {
+    const key = token(req);
+    if (!key || !access) return reject(res, 401, "AUTH_REQUIRED");
+    const result = await milestones(access, key, req.path === "/annual/awards");
+    if (!result) return reject(res, 401, "AUTH_REQUIRED");
+    res.json(result);
+  });
   routes.post("/evolution", async (req, res) => {
     const key = token(req);
     if (!key || !access) return reject(res, 401, "AUTH_REQUIRED");

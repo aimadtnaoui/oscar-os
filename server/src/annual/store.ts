@@ -21,6 +21,7 @@ import {
   type Prior,
   type RequestBody,
 } from "../../../shared/annual/model.js";
+import { retiredOccasion } from "../../../shared/annual/model.js";
 import { checkTeamRemoval, nextYear } from "./transition.js";
 import { balance, cashKinds } from "../../../shared/annual/money.js";
 import { validate } from "../../../shared/annual/validate.js";
@@ -66,7 +67,8 @@ export function decode(rows: RowDataPacket[], history?: string): State {
     if (value.id === history)
       versions.push({ entry: value, removed: !!r.removed, at: r.stamp });
     if (isGoal(value)) initialized = true;
-    if (r.removed) removed.add(value.id);
+    if (r.removed || retiredOccasion(value, r.year_number))
+      removed.add(value.id);
     else removed.delete(value.id);
     // Retiring a goal must never reverse a payment.
     if (r.removed && !isGoal(value)) current.delete(value.id);

@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { Maximize2 } from "lucide-react";
-import { moneyNumber, units } from "../annual/common";
+import { mad, units } from "../annual/common";
 import type { Series, Unit } from "../../../shared/evolution";
 import { Dialog } from "./Dialog";
 
@@ -14,7 +14,7 @@ export const palette = [
 ];
 export function format(value: string | null, unit: Unit) {
   if (value === null) return "—";
-  if (unit === "mad") return moneyNumber(value) + " درهم";
+  if (unit === "mad") return mad(value);
   if (unit === "measure") return units(value);
   if (unit === "percent") return value + "%";
   return (

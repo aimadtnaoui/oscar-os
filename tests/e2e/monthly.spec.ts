@@ -56,13 +56,13 @@ test("annual pace, monthly editing and recovery through navigation, review and s
   await expect(chart.locator("line[stroke-dasharray]")).toHaveCount(1);
   await point.click();
   await expect(readout).toContainText("2027-04-15");
-  await expect(readout).toContainText("45.71 درهم");
+  await expect(readout).toContainText("45 درهم");
   await drawer.locator(".a-rows button").first().click();
   await button("تعديل أو حذف").click();
   await drawer.locator("[name=amount]").fill("37.89");
   await button("حفظ التصحيح").click();
   await point.tap();
-  await expect(readout).toContainText("37.89 درهم");
+  await expect(readout).toContainText("37 درهم");
   await capture("annual-chart", 360, 740);
   await drawer.locator(".a-rows button").first().click();
   await button("تعديل أو حذف").click();
@@ -76,6 +76,7 @@ test("annual pace, monthly editing and recovery through navigation, review and s
   await button("إضافة هدف").click();
   await page.getByLabel("اسم الهدف الشهري").fill("المشي المنتظم");
   await page.getByLabel("الارتباط السنوي").selectOption(id);
+  await page.getByLabel("طريقة التتبع ومصدر الإنجاز").selectOption("manual");
   await page.getByLabel("المستهدف", { exact: true }).fill("10");
   await page.getByLabel("الوحدة", { exact: true }).fill("كم");
   await button("حفظ الهدف").click();
@@ -85,10 +86,10 @@ test("annual pace, monthly editing and recovery through navigation, review and s
   await button("حفظ الإنجاز").click();
   await expect(drawer).toContainText("35%");
   await expect(drawer.locator(".a-pace i")).toHaveAttribute("style", /50%/);
-  // Monthly plans retain the complete dashed path even halfway through the month.
+  // The planned path stops at the same 50% tick.
   await expect(chart.locator("line[stroke-dasharray]")).toHaveAttribute(
     "x2",
-    "14",
+    "170",
   );
   await point.tap();
   await expect(readout).toContainText("2027-04-15");

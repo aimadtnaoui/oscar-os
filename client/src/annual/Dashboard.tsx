@@ -432,9 +432,14 @@ function Pinned({
           </button>
         );
       })}
-      <a className="d-link" href="#goals">
-        عرض جميع الأهداف <ArrowLeft size={15} />
-      </a>
+      <div className="d-plan-links">
+        <a className="d-link" href="#goals">
+          عرض جميع الأهداف <ArrowLeft size={15} />
+        </a>
+        <a className="d-link" href="#goals/monthly">
+          الخطة الشهرية <ArrowLeft size={15} />
+        </a>
+      </div>
     </section>
   );
 }

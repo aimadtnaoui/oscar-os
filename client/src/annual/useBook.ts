@@ -85,6 +85,7 @@ export function useBook(year: number, refresh: () => Promise<void>) {
         setBook(current);
         setStale(false);
         if (change) {
+          window.dispatchEvent(new Event("oscar-achievements"));
           setSaved(true);
           if (channel.current) channel.current.postMessage(year);
           else if ("BroadcastChannel" in window) {

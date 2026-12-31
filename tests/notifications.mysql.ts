@@ -168,7 +168,7 @@ it("12.3.4 upgrades 0016 and deduplicates deferred notices, overlapping runs and
     );
     expect(notices).toEqual([
       { category: "moments", detail: expect.stringContaining("2027-12") },
-      { category: "summary", detail: expect.stringContaining("10.23") },
+      { category: "summary", detail: expect.stringContaining("10 دراهم") },
     ]);
   } finally {
     vi.unstubAllEnvs();

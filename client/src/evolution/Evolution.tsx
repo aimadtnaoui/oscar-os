@@ -1,3 +1,4 @@
+import { Records } from "./Records";
 import { general } from "../history/engine";
 import { replay } from "../history/request";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -292,6 +293,7 @@ export default function Evolution({
       {settings && (
         <Preferences initial={l} close={() => manage(false)} save={save} />
       )}
+      <Records year={year} />
     </section>
   );
 }

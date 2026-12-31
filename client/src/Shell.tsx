@@ -1,4 +1,4 @@
-import { Monthly } from "./monthly/Monthly";
+import "./monthly/monthly.css";
 import { Arrows, useTimeline } from "./history/controls";
 import { general } from "./history/engine";
 import { SearchButton } from "./search/Search";
@@ -32,6 +32,8 @@ import { SystemStatus } from "./SystemStatus";
 import type { Access } from "./access";
 import type { Workspace } from "../../shared/workspace";
 
+const Monthly = lazy(() => import("./monthly/Monthly"));
+const Celebration = lazy(() => import("./monthly/celebration"));
 const Evolution = lazy(() => import("./evolution/Evolution"));
 const Vault = lazy(() => import("./vault/Vault"));
 const pages = [
@@ -338,6 +340,9 @@ export function Shell(props: Props) {
 
   return (
     <div className="workspace">
+      <Suspense fallback={null}>
+        <Celebration year={data.settings.activeYear} />
+      </Suspense>
       <aside>
         <Brand />
         <nav aria-label="التنقل الرئيسي">
@@ -445,7 +450,9 @@ export function Shell(props: Props) {
                   </div>
                 )}
                 {monthly ? (
-                  <Monthly key={location.hash} />
+                  <Suspense fallback="جارٍ تحميل الخطة…">
+                    <Monthly key={location.hash} />
+                  </Suspense>
                 ) : (
                   <Annual
                     key={data.settings.activeYear}

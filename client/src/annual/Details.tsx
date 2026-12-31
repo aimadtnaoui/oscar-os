@@ -1,3 +1,5 @@
+import { Levels } from "../monthly/Levels";
+import { achievements, linked } from "../../../shared/annual/milestones";
 import { AnnualChart } from "./AnnualChart";
 import { annualPace } from "../../../shared/monthly";
 import { GoalImage } from "./GoalImage";
@@ -568,6 +570,24 @@ export function Details({
         </button>
       </div>
       <AnnualChart key={goal.id} goal={goal} score={score} context={context} />
+      {((mode === "income" && goal.amount === "10000000") ||
+        (mode === "members" && goal.count === 100000)) &&
+        linked(book.entries, mode)?.id === goal.id && (
+          <Levels
+            awards={achievements(
+              book.entries,
+              book.today,
+              book.year,
+              context.totals.ledger,
+            )}
+            kind={mode === "income" ? "net" : "growth"}
+            current={
+              score.unit === "text"
+                ? null
+                : String(score.value * (mode === "income" ? 1n : 100n))
+            }
+          />
+        )}
       {mode === "team" && hasStaff && <Payroll {...props} />}
       {mode === "debt" && <Debts {...props} />}
       {mode === "support" && <Parents {...props} />}

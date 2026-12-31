@@ -23,7 +23,7 @@ import {
   obligations,
   type Movement,
 } from "../../../shared/annual/money";
-import { mad, moneyNumber, title, type Context, type Save } from "./common";
+import { mad, title, type Context, type Save } from "./common";
 import { Bar, Payroll } from "./Details";
 import { Reports } from "./Reports";
 
@@ -87,9 +87,8 @@ export function Ledger({ context, rows }: LedgerProps) {
                 <bdi className={delta > 0n ? "f-in" : ""}>
                   <bdi dir="ltr">
                     {delta > 0n ? "+" : ""}
-                    {moneyNumber(delta || amount(e))}
-                  </bdi>{" "}
-                  درهم
+                    {mad(delta || amount(e))}
+                  </bdi>
                   {!delta && <small> دون حركة نقدية</small>}
                 </bdi>
                 <span className="f-after">

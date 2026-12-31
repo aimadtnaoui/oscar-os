@@ -17,17 +17,18 @@ import {
   pace,
   sources,
   type MonthlyFrame,
+  type Core,
   type MonthlyGoal,
 } from "../../../shared/monthly";
 import { Drawer } from "../annual/Elements";
 import { Bar } from "../annual/Details";
-import { moneyNumber } from "../annual/common";
+import { Levels } from "./Levels";
+import { moneyNumber, mad } from "../annual/common";
 import { useTarget } from "../search/navigation";
 import { general, Blocked } from "../history/engine";
 import { replay } from "../history/request";
 import { Chart } from "./Chart";
 import { GoalForm, LogForm, ReviewForm, type Save } from "./Forms";
-import "./monthly.css";
 
 const path = "#goals/monthly/";
 const label = (month: string) =>
@@ -45,25 +46,88 @@ type View =
 type Open = { view: View; goal?: string; item?: string | undefined };
 type Saved = MonthlyFrame & { signature: string };
 
-function Progress({ data, g }: { data: MonthlyFrame; g: MonthlyGoal }) {
-  const { value, percent } = data.series[g.id]!;
+function format(g: MonthlyGoal, n: string) {
+  return g.unit === "درهم" ? mad(n) : moneyNumber(n) + " " + g.unit;
+}
+function Progress({
+  data,
+  g,
+  detail = false,
+}: {
+  data: MonthlyFrame;
+  g: MonthlyGoal;
+  detail?: boolean;
+}) {
+  const score = data.series[g.id]!;
+  const { value, percent, done, unknown } = score;
+  const clean = g.source === "clean",
+    check = g.source === "check",
+    future = data.month > data.today.slice(0, 7);
+  const waiting = unknown
+    ? "بانتظار بيانات موثقة"
+    : future
+      ? "لم يبدأ الشهر"
+      : done
+        ? "محقق"
+        : score.pending
+          ? score.closed
+            ? "ملتزم حتى الآن"
+            : g.source === "discipline"
+              ? "نتيجة مؤقتة"
+              : "غير محقق"
+          : "";
   return (
     <>
       <div className="a-line">
         <span>
-          <bdi>{moneyNumber(value)}</bdi> من {moneyNumber(g.target)} {g.unit}
+          {clean ? (
+            future ? (
+              "صفر قروض"
+            ) : unknown ? (
+              "يوجد اقتراض بلا تاريخ"
+            ) : (
+              Number(value) / 100 + " قروض جديدة"
+            )
+          ) : check ? (
+            (g.logs[0]?.day ?? "بانتظار الإنجاز")
+          ) : g.target === "0" ? (
+            g.source === "pay" ? (
+              "لا ديون قائمة"
+            ) : data.awards.filter((a) => a.kind === g.source).length === 3 ? (
+              "اكتملت المستويات"
+            ) : (
+              "لا مستهدف إضافي لهذا الشهر"
+            )
+          ) : (
+            <>
+              {" "}
+              <bdi>
+                {unknown || future
+                  ? "—"
+                  : g.unit === "درهم"
+                    ? mad(value)
+                    : moneyNumber(value)}
+              </bdi>{" "}
+              من {format(g, g.target)}
+            </>
+          )}
         </span>
-        <small>{percent === 100 ? "محقق" : ""}</small>
+        <small>{waiting}</small>
       </div>
-      <Bar
-        percent={percent}
-        pace={pace(data.month + "-01", monthEnd(data.month), data.today)}
-      />
+      {!check && !clean && (
+        <Bar
+          percent={percent}
+          pace={
+            detail
+              ? pace(data.month + "-01", monthEnd(data.month), data.today)
+              : undefined
+          }
+        />
+      )}
     </>
   );
 }
-
-export function Monthly() {
+export default function Monthly() {
   const target = useTarget();
   const [, , requested, linked] = location.hash.split("/");
   const selected =
@@ -149,7 +213,8 @@ export function Monthly() {
   const next = adjacent(m, true),
     future = m > today.slice(0, 7),
     canAdvance = m < lastMonth(today);
-  const g = plan.goals.find((x) => x.id === open?.goal),
+  const goals = [...data.core, ...plan.goals];
+  const g = goals.find((x) => x.id === open?.goal),
     item = g?.logs.find((l) => l.id === open?.item);
   function close() {
     if (pending) return;
@@ -158,16 +223,20 @@ export function Monthly() {
     if (selected) history.replaceState(null, "", path + m);
     refresh((n) => n + 1);
   }
-  const save: Save = async (change) => {
+  const save: Save = async (change, chosen = m) => {
     if (pending) return;
     generation.current++;
     const copy = change.action === "copy";
-    const dest = copy ? next : m,
-      revision = copy ? data.nextRevision : data.revision;
+    const dest = copy ? next : chosen;
     const finish = general.begin();
     setPending(true);
     setError("");
     try {
+      const other = dest !== m;
+      const destination = other
+        ? await replay<MonthlyFrame>("monthly", { month: dest })
+        : data;
+      const revision = copy ? data.nextRevision : destination.revision;
       const request = crypto.randomUUID();
       const saved = await replay<Saved>("monthly", {
         month: dest,
@@ -175,14 +244,8 @@ export function Monthly() {
         request,
         change,
       });
-      const before = copy
-        ? saved.plan.goals.filter((x) => x.id !== request)
-        : plan.goals;
       const inverse = {
-        before: {
-          goals: before,
-          review: copy ? saved.plan.review : plan.review,
-        },
+        before: destination.plan,
         after: saved.plan,
         signature: saved.signature,
       };
@@ -206,8 +269,13 @@ export function Monthly() {
         c.close();
       }
       if (!live.current) return;
-      if (copy) {
-        location.assign(path + dest + "/" + request);
+      if (other) {
+        location.assign(
+          path +
+            dest +
+            "/" +
+            (change.action === "save" ? change.goal.id : request),
+        );
         return;
       }
       setData(saved);
@@ -252,6 +320,8 @@ export function Monthly() {
       );
     if (!g) return panel("خطة الشهر", <p>لم يعد هذا السجل متاحًا.</p>);
     const id = g.id;
+    const core = data.core.includes(g);
+    const target = core ? data.targets[g.source as Core] : undefined;
     const go = (view: View, item?: string) => {
       openPanel({ view, goal: id, item });
     };
@@ -315,9 +385,11 @@ export function Monthly() {
       <>
         <div className="a-line">
           <small>{label(m)}</small>
-          <button onClick={() => go("edit")}>
-            <Pencil size={15} /> تعديل الهدف
-          </button>
+          {!core && (
+            <button onClick={() => go("edit")}>
+              <Pencil size={15} /> تعديل الهدف
+            </button>
+          )}
         </div>
         {g.annual && (
           <p>
@@ -326,8 +398,65 @@ export function Monthly() {
           </p>
         )}
         <p>{sources[g.source]}</p>
-        <Progress data={data} g={g} />
-        <Chart month={m} g={g} values={series[id]!.values} />
+        {g.note && <p>{g.note}</p>}
+        {g.reminder && (
+          <small>
+            التذكير · <bdi>{g.reminder.replace("T", " ")}</bdi>
+          </small>
+        )}
+        <Progress data={data} g={g} detail />
+        {target && (
+          <small>
+            الخطة الأصلية · {format(g, target.original)}{" "}
+            {target.initial &&
+              target.initial !== target.adjusted &&
+              " · قبل التصحيح " + format(g, target.initial)}
+            {target.level
+              ? " · المستوى " + target.level.toLocaleString("de-DE")
+              : ""}
+          </small>
+        )}
+        {g.source !== "check" && g.source !== "clean" && g.target !== "0" && (
+          <Chart month={m} g={g} score={series[id]!} today={today} />
+        )}
+        {target && (g.source === "growth" || g.source === "net") && (
+          <Levels
+            awards={data.awards}
+            kind={g.source}
+            current={data.current[g.source]}
+          />
+        )}
+        {core && g.source === "pay" && (
+          <p>الديون المتبقية · {mad(data.debt)}</p>
+        )}
+        {g.source === "check" && !future && (
+          <button
+            className="primary"
+            onClick={() =>
+              g.logs.length
+                ? go("remove", g.logs[0]!.id)
+                : today > monthEnd(m)
+                  ? go("log")
+                  : void save({
+                      action: "log",
+                      id,
+                      item: {
+                        id: crypto.randomUUID(),
+                        day: today,
+                        value: "100",
+                        note: "",
+                      },
+                    })
+            }
+          >
+            {g.logs.length ? "إلغاء تأكيد الإنجاز" : "تأكيد الإنجاز"}
+          </button>
+        )}
+        {g.source === "check" && g.logs[0] && (
+          <button onClick={() => go("log", g.logs[0]!.id)}>
+            تعديل التاريخ والملاحظة
+          </button>
+        )}
         {g.source === "manual" && !future && (
           <>
             <button className="primary" onClick={() => go("log")}>
@@ -338,7 +467,7 @@ export function Monthly() {
               .map((l) => (
                 <div className="mp-log" key={l.id}>
                   <div>
-                    <bdi>{l.day}</bdi> · {moneyNumber(l.value)} {g.unit}
+                    <bdi>{l.day}</bdi> · {format(g, l.value)}
                     <small>{l.note}</small>
                   </div>
                   <button
@@ -357,18 +486,20 @@ export function Monthly() {
               ))}
           </>
         )}
-        <div className="a-line mp-end">
-          {canAdvance &&
-            series[id]!.percent < 100 &&
-            (data.copied.includes(id) ? (
-              <small>نُقل إلى {label(next)}</small>
-            ) : (
-              <button className="a-link" onClick={() => go("copy")}>
-                نقل إلى {label(next)} <ArrowLeft size={16} />
-              </button>
-            ))}
-          <button onClick={() => go("delete")}>حذف الهدف الشهري</button>
-        </div>
+        {!core && (
+          <div className="a-line mp-end">
+            {canAdvance &&
+              !series[id]!.done &&
+              (data.copied.includes(id) ? (
+                <small>نُقل إلى {label(next)}</small>
+              ) : (
+                <button className="a-link" onClick={() => go("copy")}>
+                  نقل إلى {label(next)} <ArrowLeft size={16} />
+                </button>
+              ))}
+            <button onClick={() => go("delete")}>حذف الهدف الشهري</button>
+          </div>
+        )}
       </>,
     );
   };
@@ -401,12 +532,28 @@ export function Monthly() {
         <a href="#goals/monthly">العودة للشهر الحالي</a>
       )}
       {error && !open && <p role="alert">{error}</p>}
-      {plan.goals.length ? (
+      {goals.length ? (
         <>
           <p>
-            المحددة {plan.goals.length} · المحققة {completed} · غير المكتملة{" "}
-            {plan.goals.length - completed}
+            المحددة {goals.length} · المحققة {completed} · غير المكتملة{" "}
+            {goals.length - completed}
           </p>
+          <div className="mp-grid mp-core">
+            {data.core.map((goal) => (
+              <button
+                className="mp-fixed"
+                key={goal.id}
+                onClick={() => openPanel({ view: "details", goal: goal.id })}
+              >
+                <div className="a-line">
+                  <strong>{goal.title}</strong>
+                  <ChevronLeft size={16} />
+                </div>
+                <Progress data={data} g={goal} />
+              </button>
+            ))}
+          </div>
+          {!!plan.goals.length && <h3>أهداف إضافية</h3>}
           <div className="mp-grid">
             {plan.goals.map((goal) => (
               <button

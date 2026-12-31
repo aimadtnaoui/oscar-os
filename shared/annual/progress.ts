@@ -7,6 +7,7 @@ import {
   type Goal,
   type Entry,
 } from "./model.js";
+import { achievements, linked } from "./milestones.js";
 import { balance, sum } from "./money.js";
 
 export const last = (rows: Entry[], id: string, kind: "reading" | "measure") =>
@@ -135,6 +136,21 @@ export function progress(g: Goal, b: Book, totals = balance(b.entries)) {
       }
       percent = rate(value, target);
       done = target > 0n && value >= target;
+    }
+  }
+  if (
+    ((g.mode === "income" && target === 10000000n) ||
+      (g.mode === "members" && target === 100000n)) &&
+    linked(b.entries, g.mode)?.id === g.id
+  ) {
+    const kind = g.mode === "income" ? "net" : "growth";
+    if (
+      achievements(b.entries, b.today, b.year, totals.ledger).some(
+        (a) => a.kind === kind,
+      )
+    ) {
+      done = true;
+      if (value < target) label = "تحقق المستوى الأول";
     }
   }
   if (!done && g.month && g.month < b.today.slice(0, 7)) blocked = true;

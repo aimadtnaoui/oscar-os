@@ -37,16 +37,16 @@ test("annual records persist across the authenticated goals and finance views", 
   await dialog.locator("[name=name]").fill("اختبار");
   await dialog.locator("[name=amount]").fill("16200.25");
   await button("حفظ دخل مكتسب").click();
-  await expect(page.locator(".a-cash")).toContainText("16,200.25");
+  await expect(page.locator(".a-cash")).toContainText("16.200");
   await page.locator('nav a[href="#goals"]').click();
   await card.click();
   await button("تسجيل").click();
   await dialog.locator("[name=amount]").fill("1500");
   await button("حفظ تخصيص").click();
-  await expect(dialog.locator(".a-summary")).toContainText("1,500");
+  await expect(dialog.locator(".a-summary")).toContainText("1.500");
   await button("إغلاق").click();
   await page.reload();
-  await expect(card).toContainText("1,500");
+  await expect(card).toContainText("1.500");
   await expect(page.locator(".a-notice")).toBeEmpty();
   await capture("goals-desktop", 1440, 1000);
   await capture("goals-mobile", 390, 844);
@@ -60,9 +60,9 @@ test("annual records persist across the authenticated goals and finance views", 
   await expect(dialog.locator(".a-summary")).toContainText("تم الشراء");
   await button("إغلاق").click();
   await page.locator('nav a[href="#finance"]').click();
-  await expect(page.locator(".a-cash")).toContainText("14,850.25");
+  await expect(page.locator(".a-cash")).toContainText("14.850");
   await expect(page.locator(".a-cash strong")).toHaveCount(1);
-  await expect(page.locator(".f-stats")).toContainText("16,200.25");
+  await expect(page.locator(".f-stats")).toContainText("16.200");
   await capture("finance", 1366, 890);
   await page.setViewportSize({ width: 320, height: 740 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
@@ -98,7 +98,7 @@ test("annual records persist across the authenticated goals and finance views", 
     await dialog.locator("[name=" + key + "]").fill(v);
   await button("حفظ موظف").click();
   await dialog.locator("summary").first().click();
-  await expect(dialog.locator(".a-slip").first()).toContainText("2,000");
+  await expect(dialog.locator(".a-slip").first()).toContainText("2.000");
   await dialog.locator(".a-slip button").first().click();
   await expect(dialog.locator("[name=amount]")).toHaveValue("2000");
   await button("حفظ دفع راتب").click();

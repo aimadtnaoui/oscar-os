@@ -606,3 +606,30 @@
     grid-column: 2;
   }
 }
+.ev-records {
+  margin-block: 22px;
+  border-block: 1px solid var(--line);
+  padding-block: 14px;
+}
+.ev-records summary {
+  color: var(--gold);
+  cursor: pointer;
+}
+.ev-records label {
+  display: block;
+  margin-block: 14px;
+}
+.ev-records section div {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  padding-block: 12px;
+}
+.ev-records section div span {
+  flex: 1 1 140px;
+}
+.ev-records small {
+  color: var(--muted);
+}

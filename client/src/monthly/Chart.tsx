@@ -1,7 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { elapsed } from "../../../shared/annual/progress";
-import { monthEnd, type MonthlyGoal } from "../../../shared/monthly";
-import { moneyNumber } from "../annual/common";
+import {
+  monthEnd,
+  pace,
+  type MonthlyScore,
+  type MonthlyGoal,
+} from "../../../shared/monthly";
+import { moneyNumber, mad } from "../annual/common";
 
 type Observed = { day: string; value: string };
 type Props = {
@@ -89,6 +94,7 @@ export function PaceChart({
           if (!marker) return;
           const box = e.currentTarget.getBoundingClientRect();
           const at = (340 * (e.clientX - box.left)) / box.width;
+          if (planFraction < 1 && at < x(days * planFraction) - 1) return;
           let nearest = 0;
           for (let i = 1; i < coords.length; i++)
             if (Math.abs(coords[i]!.x - at) < Math.abs(coords[nearest]!.x - at))
@@ -165,43 +171,52 @@ export function PaceChart({
 export function Chart({
   month,
   g,
-  values,
+  score,
+  today,
 }: {
   month: string;
   g: MonthlyGoal;
-  values: string[];
+  score: MonthlyScore;
+  today: string;
 }) {
   const end = monthEnd(month),
     days = Number(end.slice(-2));
+  const { values } = score;
+  const display =
+    g.unit === "درهم"
+      ? mad
+      : (v: string | bigint) => moneyNumber(v) + " " + g.unit;
+  const fraction = pace(month + "-01", end, today) / 100;
   const expected = (day: number) =>
-    moneyNumber(
+    display(
       (BigInt(g.target) * BigInt(day) + BigInt(Math.floor(days / 2))) /
         BigInt(days),
     );
-  const last = values.length;
+  const last = Math.round(days * fraction);
   const points = values.map((value, i) => ({
-    day: month + "-" + String(i + 1).padStart(2, "0"),
+    day: month + "-" + String(score.days?.[i] ?? i + 1).padStart(2, "0"),
     value,
   }));
   return (
     <PaceChart
-      monthly
+      monthly={g.source !== "growth" && g.source !== "discipline"}
+      planFraction={fraction}
       start={month + "-01"}
       end={end}
       points={points}
       target={g.target}
-      format={(v) => moneyNumber(v) + " " + g.unit}
+      format={display}
     >
       <div className="a-line">
         <small>بداية الشهر</small>
         <small>
-          {days} · {moneyNumber(g.target)} {g.unit}
+          {days} · {display(g.target)}
         </small>
       </div>
       {last > 0 ? (
         <details>
           <summary>
-            المطلوب حتى يوم {last} · {expected(last)} {g.unit}
+            المطلوب حتى يوم {last} · {expected(last)}
           </summary>
           <table>
             <thead>
@@ -214,18 +229,22 @@ export function Chart({
             <tbody>
               {values.map((v, i) => (
                 <tr key={i}>
-                  <td>{i + 1}</td>
+                  <td>{score.days?.[i] ?? i + 1}</td>
                   <td>
-                    <bdi>{moneyNumber(v)}</bdi>
+                    <bdi>{display(v)}</bdi>
                   </td>
-                  <td>{expected(i + 1)}</td>
+                  <td>{expected(score.days?.[i] ?? i + 1)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </details>
       ) : (
-        <p>يبدأ تسجيل الإنجاز مع بداية الشهر.</p>
+        <p>
+          {score.unknown
+            ? "بانتظار بيانات موثقة."
+            : "يبدأ تسجيل الإنجاز مع بداية الشهر."}
+        </p>
       )}
     </PaceChart>
   );

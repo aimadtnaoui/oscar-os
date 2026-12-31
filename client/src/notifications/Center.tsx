@@ -156,13 +156,16 @@ function Panel({
             <a
               className="notice-link"
               href={
-                (n.category === "review" || n.category === "planning") &&
-                /\d{4}-\d{2}$/.test(n.detail)
-                  ? destinations[n.category] +
-                    "/" +
-                    n.detail.slice(-7) +
-                    (n.category === "review" ? "/review" : "")
-                  : destinations[n.category]
+                n.category === "goal" &&
+                /^خطة [0-9]{4}-[0-9]{2} · /.test(n.detail)
+                  ? "#goals/monthly/" + n.detail.slice(4, 11)
+                  : (n.category === "review" || n.category === "planning") &&
+                      /\d{4}-\d{2}$/.test(n.detail)
+                    ? destinations[n.category] +
+                      "/" +
+                      n.detail.slice(-7) +
+                      (n.category === "review" ? "/review" : "")
+                    : destinations[n.category]
               }
               onClick={(e) => {
                 if (busy || e.defaultPrevented) {

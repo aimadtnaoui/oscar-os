@@ -1,0 +1,78 @@
+.oscar-win {
+  position: fixed;
+  max-width: min(90vw, 400px);
+  text-align: center;
+  color: var(--gold);
+  padding: 32px 22px;
+  background: var(--surface);
+  border: 1px solid #967338;
+  border-radius: 14px;
+  overflow-x: hidden;
+}
+.oscar-win .close {
+  position: absolute;
+  left: 12px;
+  top: 10px;
+}
+.oscar-win h2 {
+  font-size: 1.2rem;
+  color: var(--paper);
+}
+.oscar-win div {
+  margin-block: 16px;
+}
+.oscar-win label,
+.oscar-win p {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.oscar-win::backdrop {
+  background: #000a;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .oscar-sparks {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .oscar-sparks i {
+    position: absolute;
+    width: 4px;
+    height: 9px;
+    background: var(--gold);
+    animation: oscar-gold 1.6s ease-out both;
+  }
+  @keyframes oscar-gold {
+    from {
+      top: 0;
+      transform: rotate(0);
+      opacity: 0.9;
+    }
+    to {
+      top: 90%;
+      transform: rotate(300deg);
+      opacity: 0;
+    }
+  }
+}
+.mp-levels {
+  margin-block: 20px;
+}
+.mp-levels .a-line {
+  padding-block: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mp-levels span {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+.mp-levels [data-unlocked="true"] span {
+  color: var(--gold);
+}
+.oscar-win p {
+  justify-content: center;
+}

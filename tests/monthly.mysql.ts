@@ -15,14 +15,14 @@ import { candidates } from "../server/src/notifications/schedule";
 import { defaults } from "../shared/notifications";
 import { rows } from "../server/src/notifications/db";
 
-it("0023 upgrades once, protects history, corrects monthly sources, compares periods and deduplicates reminders", async () => {
+it("0023–0025 upgrade once, protects history, corrects monthly sources, compares periods and deduplicates reminders", async () => {
   const isolated = await isolatedDatabase(engines.at(-1)!.image);
   const db = isolated.db,
     key = randomBytes(32).toString("hex");
   try {
     const migrations = (await readMigrations("database/migrations")).slice(
       0,
-      23,
+      25,
     );
     await migrateAtStartup(db, migrations.slice(0, 22));
     await db.withSession(async (_, c) => {
@@ -37,7 +37,8 @@ it("0023 upgrades once, protects history, corrects monthly sources, compares per
         [key, Date.now() + 600000],
       );
     });
-    expect(await migrateAtStartup(db, migrations)).toBe(1);
+    expect(await migrateAtStartup(db, migrations.slice(0, 23))).toBe(1);
+    expect(await migrateAtStartup(db, migrations)).toBe(2);
     expect(await migrateAtStartup(db, migrations)).toBe(0);
     let now = moroccanTime("2027-12-31T21:00");
     const access = { database: db, hash: "test", origin: "", clock: () => now };
@@ -104,7 +105,7 @@ it("0023 upgrades once, protects history, corrects monthly sources, compares per
     const log = { action: "log" as const, id, item },
       request = randomUUID();
     const saved = await call(month, 1, log, request);
-    expect(saved.completed).toBe(1);
+    expect(saved.completed).toBe(2);
     expect((await call(month, 1, log, request)).revision).toBe(2);
     await expect(call(month, 1, log)).rejects.toThrow("conflict");
     await expect(
@@ -120,8 +121,8 @@ it("0023 upgrades once, protects history, corrects monthly sources, compares per
     await expect(
       call(month, 2, { ...replay, before: { goals: [], review: null } }),
     ).rejects.toThrow();
-    expect((await call(month, 2, replay)).completed).toBe(0);
-    expect((await call(month, 3, { ...replay, redo: true })).completed).toBe(1);
+    expect((await call(month, 2, replay)).completed).toBe(1);
+    expect((await call(month, 3, { ...replay, redo: true })).completed).toBe(2);
     const fixed = await call(month, 4, {
       ...log,
       item: { ...item, value: "150" },
@@ -179,14 +180,14 @@ it("0023 upgrades once, protects history, corrects monthly sources, compares per
     expect(await compare()).toMatchObject({
       lines: {
         monthlyGoals: [
-          { value: "1", previous: "0" },
-          { value: "1", previous: "1" },
+          { value: "2", previous: "1" },
+          { value: "4", previous: "4" },
         ],
       },
     });
     await call(next, 4, { action: "remove", id, log: item.id });
     expect(await compare()).toMatchObject({
-      lines: { monthlyGoals: [{ value: "0" }, { value: "1" }] },
+      lines: { monthlyGoals: [{ value: "1" }, { value: "4" }] },
     });
     await call(month, 6, { action: "save", goal: { ...goal, title: "جري" } });
     expect(await lookup("مشي")).toEqual([]);

@@ -106,10 +106,10 @@ test("annual pace is detail-only and uses the same day for the tick, plan and re
   await expect(chart.locator("output")).toHaveCount(0);
   await page.mouse.click(Math.round(track.x), Math.round(track.y));
   await expect(required).toContainText("2027-04-15");
-  await expect(required).toContainText("58,011.05");
+  await expect(required).toContainText("58.011");
   await last.tap();
   await expect(chart.locator("output")).toContainText("2027-04-15");
-  await expect(chart.locator("output")).toContainText("63,150.75");
+  await expect(chart.locator("output")).toContainText("63.150");
   await drawer.evaluate((d) => d.scrollTo({ top: 0, behavior: "instant" }));
   await capture("annual-actual", 390, 1000);
   await capture("annual-desktop", 1366, 950);

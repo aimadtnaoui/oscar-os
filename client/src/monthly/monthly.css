@@ -146,6 +146,10 @@
   padding-block: 15px;
   border-bottom: 1px solid var(--line);
 }
+.mp-stats > div {
+  text-align: center;
+  overflow-wrap: anywhere;
+}
 .mp-stats bdi,
 .mp-log small {
   display: block;
@@ -232,6 +236,7 @@
     font-size: 0.91rem;
   }
   .mp-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px 8px;
     font-size: 0.91rem;
   }
@@ -249,4 +254,52 @@
   text-align: center;
   padding: 0 0 8px;
   font-variant-numeric: tabular-nums;
+}
+.mp .mp-core {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+}
+.mp button.mp-fixed {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  gap: 10px;
+  text-align: start;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px;
+  min-width: 0;
+}
+.mp-fixed .a-line {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.mp-fixed svg,
+.mp-summary strong {
+  color: var(--gold);
+}
+.mp-summary > div {
+  padding-block: 12px;
+  border-block-end: 1px solid var(--line);
+}
+.mp-summary p {
+  margin: 5px 0;
+}
+.mp .mp-fixed:focus-visible,
+.mp .mp-fixed:hover {
+  border-color: var(--gold);
+}
+.mp button.mp-fixed .a-bar {
+  margin-block: 4px;
+}
+.mp .mp-card {
+  padding: 14px;
+  gap: 6px;
+}
+.mp .mp-card .a-line {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.mp .mp-card strong {
+  min-width: min(100%, 145px);
 }

@@ -37,13 +37,13 @@ it("formats precise MAD amounts without fractional noise", () => {
       "-1",
     ].map(mad),
   ).toEqual([
-    "25,000 درهم",
-    "100,000 درهم",
-    "7,750 درهم",
+    "25.000 درهم",
+    "100.000 درهم",
+    "7.750 درهم",
     "250 درهم",
-    "250.50 درهم",
-    "90,071,992,547,409.93 درهم",
-    "-0.01 درهم",
+    "250 درهم",
+    "90.071.992.547.409 درهم",
+    "0 درهم",
   ]);
 });
 it("matches actual cash and the income goal while retaining separate monthly flows", () => {

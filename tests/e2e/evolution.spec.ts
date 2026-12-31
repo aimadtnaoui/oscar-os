@@ -51,13 +51,13 @@ test("evolution reads corrected entries, isolates access and persists display pr
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   await page.locator('nav a[href="#evolution"]').click();
-  await expect(page.locator(".ev-readings")).toContainText("4,134.03");
+  await expect(page.locator(".ev-readings")).toContainText("4.134");
   await capture("evolution-desktop", 1440, 900);
   await page.getByRole("slider").press("Home");
   await expect(page.locator(".ev-cursor")).toContainText("2027-01-31");
   await button("تكبير وتفاصيل").click();
   await expect(page.getByRole("dialog").locator("table")).toContainText(
-    "2,210.01",
+    "2.210",
   );
   await page.keyboard.press("Escape");
   await button("شهر").click();

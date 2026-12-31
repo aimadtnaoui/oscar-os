@@ -1,0 +1,5 @@
+CREATE TABLE achievement_claims (
+  event_key VARCHAR(120) CHARACTER SET ascii PRIMARY KEY,
+  achieved_on DATE NOT NULL,
+  claimed_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+) ENGINE=InnoDB;
