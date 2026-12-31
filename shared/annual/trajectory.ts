@@ -96,12 +96,26 @@ export function observations(
 
 export function annualSeries(g: Goal, book: Book, ledger: Movement[]) {
   const { start, end } = annualRange(g, book.year);
-  if (book.today < start || g.mode === "steps") return;
+  // Task deadlines are not completion dates. Only quantitative goals with
+  // a dated source can have a pace chart, even before the first observation.
+  if (
+    ![
+      "income",
+      "debt",
+      "purchase",
+      "support",
+      "members",
+      "collection",
+      "platforms",
+      "team",
+    ].includes(g.mode)
+  )
+    return;
   const points = observations(
     g,
     book,
     goalEntries(book.entries, g),
     ledger,
   )?.filter((p) => p.day >= start && p.day <= end && p.day <= book.today);
-  return points?.length ? { start, end, points } : undefined;
+  return { start, end, points: points ?? [] };
 }

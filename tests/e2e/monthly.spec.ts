@@ -32,13 +32,15 @@ test("annual pace, monthly editing and recovery through navigation, review and s
       }),
     ),
   });
-  await expect(page.locator(".a-feature .a-pace i")).toHaveCount(1);
+  await expect(page.locator(".a-feature progress")).toBeVisible();
+  await expect(page.locator(".a-feature .a-pace i")).toHaveCount(0);
   const chart = drawer.locator(".mp-chart");
   const point = chart.locator("circle").last();
   const readout = chart.locator("output");
   await expect(page.locator(".a-feature .mp-chart")).toHaveCount(0);
   await page.locator(".a-feature").click();
-  await expect(chart).toHaveCount(0);
+  await expect(chart.locator("line[stroke-dasharray]")).toHaveCount(1);
+  await expect(chart.locator("circle,polyline")).toHaveCount(0);
   await button("إغلاق").click();
   await page.locator('nav a[href="#finance"]').click();
   await button("تسجيل دخل").click();
@@ -66,7 +68,8 @@ test("annual pace, monthly editing and recovery through navigation, review and s
   await button("تعديل أو حذف").click();
   await button("حذف السجل").click();
   await button("تأكيد الحذف").click();
-  await expect(chart).toHaveCount(0);
+  await expect(chart.locator("line[stroke-dasharray]")).toHaveCount(1);
+  await expect(chart.locator("circle,polyline")).toHaveCount(0);
   await expect(drawer.locator(".a-pace i")).toHaveCount(1);
   await button("إغلاق").click();
   await page.getByText("الأهداف الشهرية", { exact: true }).click();

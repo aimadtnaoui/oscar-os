@@ -62,7 +62,7 @@ it("plots exact annual cash closes and keeps opening stock out of monthly flows 
   expect(points().at(-1)!.value).toBe(String(progress(g, b).value));
   expect(net()).toBe("-131");
   b.entries.push({ id: "u", kind: "loan", amount: "3000" });
-  expect(read(g, b)).toBeUndefined();
+  expect(read(g, b)?.points).toEqual([]);
 });
 it("aligns observation dates with the exact deadline, leap-month fallback and current day", () => {
   const target: Goal = { ...g, mode: "purchase", month: "2028-02" };
@@ -90,7 +90,7 @@ it("aligns observation dates with the exact deadline, leap-month fallback and cu
   b.today = "2028-02-29";
   expect(annualPace(full, b)).toBeCloseTo(6000 / 91);
   b.today = "2027-12-31";
-  expect(read(full, b)).toBeUndefined();
+  expect(read(full, b)?.points).toEqual([]);
 });
 it("retains progress without treating a task due date as a completion, and waits for complete group observations", () => {
   const steps: Goal = { ...g, mode: "steps" };
@@ -112,7 +112,7 @@ it("retains progress without treating a task due date as a completion, and waits
       day: "2028-01-05",
     },
   ]);
-  expect(read(members, groups)).toBeUndefined();
+  expect(read(members, groups)?.points).toEqual([]);
   groups.entries.push(
     {
       id: "2",
@@ -135,4 +135,16 @@ it("retains progress without treating a task due date as a completion, and waits
     { day: "2028-02-20", value: "39" },
     { day: "2028-02-23", value: "31" },
   ]);
+});
+
+it("keeps a required annual path without generating a zero observation", () => {
+  const target = { ...g, deadline: "2028-02-29" };
+  const b = book([], "2028-01-30");
+  expect(read(target, b)).toEqual({
+    start: "2028-01-01",
+    end: target.deadline,
+    points: [],
+  });
+  expect(annualPace(target, b)).toBe(50);
+  expect(read({ ...target, mode: "event" }, b)).toBeUndefined();
 });

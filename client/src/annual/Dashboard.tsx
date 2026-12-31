@@ -1,4 +1,3 @@
-import { annualPace } from "../../../shared/monthly";
 import { GoalImage } from "./GoalImage";
 import { useState } from "react";
 import {
@@ -75,7 +74,6 @@ function SummaryPanel({
   settings: Settings;
 }) {
   const { target, totals, month, percent, remaining, earned, spent } = data;
-  const cashGoal = book.entries.filter(isGoal).find((g) => g.mode === "income");
   const monthName = new Date(month + "-01T12:00Z").toLocaleDateString("ar-MA", {
     month: "long",
     timeZone: "Africa/Casablanca",
@@ -112,10 +110,7 @@ function SummaryPanel({
                 المتبقي <bdi>{mad(remaining)}</bdi>
               </span>
             </div>
-            <Bar
-              pace={cashGoal && annualPace(cashGoal, book)}
-              percent={percent}
-            />
+            <Bar percent={percent} />
           </>
         ) : (
           <a href="#goals">تحديد هدف الرصيد السنوي</a>
@@ -404,7 +399,7 @@ function Pinned({
                     الميزانية <bdi>{mad(budget)}</bdi>
                   </span>
                   <span>القدرة المالية</span>
-                  <Bar pace={annualPace(g, book)} percent={capacity.percent} />
+                  <Bar percent={capacity.percent} />
                   <small>
                     المتبقي <bdi>{mad(capacity.remaining)}</bdi>
                   </small>
@@ -430,7 +425,7 @@ function Pinned({
                       )}
                     </span>
                   )}
-                  <Bar pace={annualPace(g, book)} percent={p.percent} />
+                  <Bar percent={p.percent} />
                 </>
               )}
             </span>
@@ -484,12 +479,7 @@ function Groups({ context, month }: { context: Context; month: string }) {
               </span>
               <Change value={growth} />
             </div>
-            {total !== null && (
-              <Bar
-                pace={annualPace(g, context.book)}
-                percent={rate(total, BigInt(g.count!))}
-              />
-            )}
+            {total !== null && <Bar percent={rate(total, BigInt(g.count!))} />}
             {points.length > 1 && (
               <div className="d-plot">
                 <Trend
