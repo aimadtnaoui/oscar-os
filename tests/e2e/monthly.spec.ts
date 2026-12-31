@@ -85,6 +85,11 @@ test("annual pace, monthly editing and recovery through navigation, review and s
   await button("حفظ الإنجاز").click();
   await expect(drawer).toContainText("35%");
   await expect(drawer.locator(".a-pace i")).toHaveAttribute("style", /50%/);
+  // Monthly plans retain the complete dashed path even halfway through the month.
+  await expect(chart.locator("line[stroke-dasharray]")).toHaveAttribute(
+    "x2",
+    "14",
+  );
   await point.tap();
   await expect(readout).toContainText("2027-04-15");
   await expect(readout).toContainText("3.50 كم");
