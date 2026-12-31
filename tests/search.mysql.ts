@@ -132,8 +132,9 @@ it("uses current originals across years and excludes removed, cancelled and encr
         (await search(c, { query, section: "habits", year: 2027 }))[0]?.title,
       ).toBe("مُراجعة");
       expect(
-        (await search(c, { query: "90071992547409.93", section: "finance" }))[0]
-          ?.id,
+        (
+          await search(c, { query: "90.071.992.547.409", section: "finance" })
+        )[0]?.id,
       ).toBe(cost);
       await entry(cost, "cost", 2027, "مُصحّحة");
       expect(await search(c, { query: "سابقة" })).toEqual([]);

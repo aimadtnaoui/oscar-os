@@ -38,15 +38,17 @@ async function readBooks(c: PoolConnection, axis: Axis, w: Window) {
   const start = carry ? firstYear : from;
   const photos = axis === "body" && w.period === "all";
   const kinds =
-    axis === "finance" || axis === "monthly"
-      ? [...cashKinds, "legacy", "goal"]
-      : axis === "groups"
-        ? ["goal", "group", "reading"]
-        : photos
-          ? ["goal", "photo", "treatment"]
-          : axis === "body"
-            ? ["goal", "treatment", "metric", "measure", "routine", "cost"]
-            : [];
+    axis === "monthly"
+      ? [...cashKinds, "legacy", "goal", "group", "reading"]
+      : axis === "finance"
+        ? [...cashKinds, "legacy", "goal"]
+        : axis === "groups"
+          ? ["goal", "group", "reading"]
+          : photos
+            ? ["goal", "photo", "treatment"]
+            : axis === "body"
+              ? ["goal", "treatment", "metric", "measure", "routine", "cost"]
+              : [];
   const prior =
     axis === "goals" && start < last
       ? [...cashKinds, "legacy", "staff", "wage"]
@@ -177,6 +179,16 @@ export function evolution(
           "SELECT month_key,payload FROM monthly_plans WHERE month_key BETWEEN ? AND ?",
           [(w.previous?.start ?? w.start).slice(0, 7), w.end.slice(0, 7)],
         );
+        for (const b of source.books)
+          for (let i = 1; i <= 12; i++) {
+            const month = b.year + "-" + String(i).padStart(2, "0");
+            if (
+              month >= (w.previous?.start ?? w.start).slice(0, 7) &&
+              month <= w.end.slice(0, 7) &&
+              month <= today.slice(0, 7)
+            )
+              plans.set(month, { goals: [], review: null });
+          }
         for (const row of rows)
           plans.set(row.month_key, decodePlan(row.payload));
       }

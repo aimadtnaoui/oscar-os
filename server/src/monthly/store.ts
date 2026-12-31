@@ -16,6 +16,14 @@ import { issued, receipt } from "../history.js";
 import { rows, type Connection } from "../notifications/db.js";
 import type { OwnerAccess } from "../owner/routes.js";
 import { sessions, settings } from "../owner/schema.js";
+import { linked } from "../../../shared/annual/milestones.js";
+import { targetsFor } from "./targets.js";
+import { personalRecords } from "./records.js";
+import {
+  sourceUnit,
+  standardGoals,
+  type Targets,
+} from "../../../shared/monthly.js";
 import { results } from "./results.js";
 
 export function decodePlan(payload: string): Plan {
@@ -72,12 +80,20 @@ export function monthly(access: OwnerAccess, key: string, input: MonthlyInput) {
       };
       const row = await readPlan(c, month);
       let revision = row.revision,
-        plan = structuredClone(row.plan),
         signature: string | undefined;
       const { entries, habits } = await load(month);
+      const seed = (p: Plan, m: string, annual: typeof entries) =>
+        standardGoals(
+          m,
+          p,
+          linked(annual, "members")?.id ?? null,
+          linked(annual, "care")?.id ?? null,
+        );
+      row.plan = planSchema.parse(seed(row.plan, month, entries));
+      let plan = structuredClone(row.plan);
       const links = entries
         .filter(isGoal)
-        .map(({ id, name }) => ({ id, name }));
+        .map(({ id, name, mode }) => ({ id, name, mode }));
       if (save && input.request !== row.request) {
         if (revision !== input.revision) return "conflict" as const;
         const a = input.change;
@@ -111,7 +127,10 @@ export function monthly(access: OwnerAccess, key: string, input: MonthlyInput) {
           const prev = adjacent(month, false);
           const old = await readPlan(c, prev);
           if (old.revision !== a.previous) return "conflict" as const;
-          const g = old.plan.goals.find((g) => g.id === a.id);
+          const data = await load(prev);
+          const g = seed(old.plan, prev, data.entries).goals.find(
+            (g) => g.id === a.id,
+          );
           check(
             g &&
               !plan.goals.some(
@@ -119,11 +138,14 @@ export function monthly(access: OwnerAccess, key: string, input: MonthlyInput) {
               ),
             "الهدف غير متاح للنقل أو سبق نقله.",
           );
-          const data = await load(prev);
           check(
-            results(prev, today, old.plan, data.entries, data.habits).series[
-              g.id
-            ]!.percent < 100,
+            !results(
+              prev,
+              today,
+              { goals: [g], review: null },
+              data.entries,
+              data.habits,
+            ).series[g.id]!.done,
             "اكتمل الهدف بالفعل.",
           );
           plan.goals.push({
@@ -135,6 +157,7 @@ export function monthly(access: OwnerAccess, key: string, input: MonthlyInput) {
                 : null,
             logs: [],
             from: g.id,
+            reminder: undefined,
           });
         } else if (a.action === "save") {
           const g = a.goal,
@@ -149,19 +172,28 @@ export function monthly(access: OwnerAccess, key: string, input: MonthlyInput) {
             "لا يمكن تغيير مصدر أو وحدة إنجازات مسجلة.",
           );
           check(
-            g.unit ===
-              (g.source === "manual"
-                ? g.unit
-                : g.source === "habits"
-                  ? "مرة"
-                  : "درهم"),
+            !g.reminder || g.reminder.startsWith(month + "-"),
+            "التذكير خارج الشهر.",
+          );
+          check(
+            g.source !== "discipline" || BigInt(g.target) <= 10000n,
+            "النسبة تتجاوز 100%.",
+          );
+          check(
+            !["clean", "check"].includes(g.source) || g.target === "100",
+            "هدف غير صالح.",
+          );
+          check(
+            g.unit === (g.source === "manual" ? g.unit : sourceUnit(g.source)),
             "وحدة القياس غير صالحة.",
           );
           check(
-            g.source !== "habits" || BigInt(g.target) % 100n === 0n,
+            !["hair", "growth", "habits"].includes(g.source) ||
+              BigInt(g.target) % 100n === 0n,
             "عدد العادات يجب أن يكون صحيحًا.",
           );
-          if (old) Object.assign(old, g);
+          if (old)
+            Object.assign(old, { note: undefined, reminder: undefined }, g);
           else plan.goals.push({ ...g, logs: [] });
         } else {
           const g = plan.goals.find((x) => x.id === a.id);
@@ -170,7 +202,7 @@ export function monthly(access: OwnerAccess, key: string, input: MonthlyInput) {
             plan.goals = plan.goals.filter((x) => x !== g);
           else {
             check(
-              g.source === "manual",
+              g.source === "manual" || g.source === "check",
               "التتبع التلقائي يعتمد على السجل الأصلي.",
             );
             if (a.action === "remove") {
@@ -185,6 +217,11 @@ export function monthly(access: OwnerAccess, key: string, input: MonthlyInput) {
                 "اختر تاريخًا داخل الشهر لا يتجاوز اليوم.",
               );
               const old = g.logs.find((x) => x.id === a.item.id);
+              check(
+                g.source !== "check" ||
+                  (a.item.value === "100" && (old || !g.logs.length)),
+                "سبق تأكيد هذا الإنجاز.",
+              );
               if (old) Object.assign(old, a.item);
               else g.logs.push(a.item);
             }
@@ -215,14 +252,61 @@ export function monthly(access: OwnerAccess, key: string, input: MonthlyInput) {
         month < lastMonth(today)
           ? await readPlan(c, adjacent(month, true))
           : null;
+      const smart = targetsFor(month, today, entries);
+      const { targets, core } = smart;
+      if (month <= today.slice(0, 7)) {
+        const [snapshot] = await rows(
+          c,
+          "SELECT targets FROM monthly_targets WHERE month_key=?",
+          [month],
+        );
+        if (!snapshot) {
+          await c.execute(
+            "INSERT INTO monthly_targets(month_key,targets) VALUES(?,?) ON DUPLICATE KEY UPDATE month_key=month_key",
+            [month, JSON.stringify(targets)],
+          );
+        } else {
+          const saved: Targets =
+            typeof snapshot.targets === "string"
+              ? JSON.parse(snapshot.targets)
+              : snapshot.targets;
+          for (const source of ["net", "growth", "pay"] as const)
+            targets[source].initial = saved[source].adjusted;
+        }
+      }
+      const following = adjacent(month, true);
+      const nextTargets = next
+        ? targetsFor(
+            following,
+            today,
+            following.slice(0, 4) === month.slice(0, 4)
+              ? entries
+              : (await load(following)).entries,
+          ).targets
+        : null;
+      const records =
+        month <= today.slice(0, 7)
+          ? personalRecords(entries, habits, Number(month.slice(0, 4)), today)
+              .best.filter((r) => r.date.startsWith(month))
+              .map((r) => r.title)
+          : [];
       return {
+        ...smart,
+        nextTargets,
+        records,
         month,
         today,
         refreshMs: untilTomorrow(now),
         links,
         revision,
         plan,
-        ...results(month, today, plan, entries, habits),
+        ...results(
+          month,
+          today,
+          { ...plan, goals: [...core, ...plan.goals] },
+          entries,
+          habits,
+        ),
         nextRevision: next?.revision ?? 0,
         copied: next?.plan.goals.flatMap((g) => (g.from ? [g.from] : [])) ?? [],
         signature,

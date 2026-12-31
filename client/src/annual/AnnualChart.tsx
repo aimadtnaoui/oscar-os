@@ -31,7 +31,7 @@ export function AnnualChart({
   const actual = (value: string) =>
     money ? mad(value) : number(BigInt(value)) + " " + unit;
   const planned = (n: number) =>
-    moneyNumber(
+    (money ? mad : moneyNumber)(
       (score.target * (money ? 1n : 100n) * BigInt(n) +
         BigInt(Math.floor(days / 2))) /
         BigInt(days),
@@ -85,7 +85,7 @@ export function AnnualChart({
           <output className="a-required">
             المطلوب · <bdi>{shift(start, day - 1)}</bdi> ·{" "}
             <bdi>
-              {planned(day)} {unit}
+              {planned(day)} {money ? "" : unit}
             </bdi>
           </output>
         )}

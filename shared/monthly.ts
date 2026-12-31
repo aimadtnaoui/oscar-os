@@ -46,6 +46,13 @@ export function annualPace(goal: Goal, book: { year: number; today: string }) {
   return pace(start, end, book.today);
 }
 export const sources = {
+  check: "علامة إنجاز يدوية",
+  growth: "صافي نمو عضويات المجموعات",
+  discipline: "نسبة الانضباط من الالتزامات المستحقة",
+  hair: "جلسات بروتين الشعر المسجلة",
+  expenses: "المصاريف الفعلية",
+  ceiling: "شرط · عدم تجاوز سقف المصاريف",
+  clean: "شرط · عدم الاقتراض",
   manual: "يدوي · مجموع الإنجازات المسجّلة هنا",
   earned: "المالية · الدخل المكتسب خلال الشهر",
   net: "المالية · صافي الحركات النقدية المؤرخة دون الافتتاحي",
@@ -68,6 +75,8 @@ const goal = z.strictObject({
   unit: z.string().trim().min(1).max(24),
   target: value,
   annual: id.nullable(),
+  note: z.string().trim().max(300).optional(),
+  reminder: z.iso.datetime({ local: true, precision: -1 }).optional(),
 });
 const notes = z.string().trim().max(4000);
 const review = z.strictObject({
@@ -82,6 +91,7 @@ export const planSchema = z.strictObject({
     .array(goal.extend({ logs: z.array(item).max(500), from: id.optional() }))
     .max(100),
   review: review.nullable(),
+  initialized: z.literal(true).optional(),
 });
 export type Plan = z.infer<typeof planSchema>;
 export type MonthlyGoal = Plan["goals"][number];
@@ -115,8 +125,15 @@ export type MonthlyFrame = {
   month: string;
   revision: number;
   plan: Plan;
-  links: { id: string; name: string }[];
-  series: Record<string, { values: string[]; value: string; percent: number }>;
+  links: { id: string; name: string; mode: Goal["mode"] }[];
+  core: MonthlyGoal[];
+  awards: import("./annual/milestones.js").Award[];
+  targets: Targets;
+  nextTargets: Targets | null;
+  debt: string;
+  current: { net: string | null; growth: string | null };
+  records: string[];
+  series: Record<string, MonthlyScore>;
   earned: string;
   expenses: string;
   discipline: number | null;
@@ -124,3 +141,90 @@ export type MonthlyFrame = {
   nextRevision: number;
   copied: string[];
 };
+
+export type Core = "net" | "growth" | "pay";
+export type Targets = Record<
+  Core,
+  { original: string; adjusted: string; initial?: string; level?: number }
+>;
+export type MonthlyScore = {
+  values: string[];
+  value: string;
+  percent: number;
+  done: boolean;
+  days?: number[];
+  unknown?: boolean;
+  pending?: boolean;
+  closed?: boolean;
+};
+export const coreTitles = {
+  net: "جمع المال",
+  growth: "زيادة أعضاء الجروبات",
+  pay: "تسديد الديون",
+};
+export function sourceUnit(source: MonthlyGoal["source"]) {
+  switch (source) {
+    case "growth":
+      return "عضو";
+    case "discipline":
+      return "%";
+    case "hair":
+      return "جلسة";
+    case "clean":
+      return "قرض";
+    case "check":
+      return "إنجاز";
+    case "habits":
+    case "manual":
+      return "مرة";
+    default:
+      return "درهم";
+  }
+}
+export function standardGoals(
+  month: string,
+  plan: Plan,
+  members: string | null = null,
+  care: string | null = null,
+): Plan {
+  if (month !== "2027-01" || plan.initialized) return plan;
+  const defaults: MonthlyGoal[] = [
+    {
+      title: "الانضباط اليومي",
+      source: "discipline",
+      target: "7000",
+      annual: null,
+    },
+    { title: "بروتين الشعر", source: "hair", target: "100", annual: care },
+    {
+      title: "عدم الاقتراض نهائياً",
+      source: "clean",
+      target: "100",
+      annual: null,
+    },
+    {
+      title: "إيجاد طريقة فعالة لتكبير الجروبات",
+      source: "check",
+      target: "100",
+      annual: members,
+    },
+  ].map((g, i) => ({
+    ...g,
+    id: "20270100-0000-4000-8000-00000000000" + i,
+    source: g.source as MonthlyGoal["source"],
+    unit: sourceUnit(g.source as MonthlyGoal["source"]),
+    logs: [],
+  }));
+  return {
+    ...plan,
+    initialized: true,
+    goals: [
+      ...plan.goals,
+      ...defaults
+        .filter(
+          (d) => !plan.goals.some((g) => g.id === d.id || g.title === d.title),
+        )
+        .slice(0, 100 - plan.goals.length),
+    ],
+  };
+}

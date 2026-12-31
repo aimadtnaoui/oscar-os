@@ -90,7 +90,7 @@ test("cash, filters, reports and saved suggestions share one journal", async ({
     page.getByRole("button", { name, exact: true });
   const drawer = page.locator(".a-drawer");
   const ledger = page.locator(".f-ledger");
-  await expect(page.locator(".a-cash")).toContainText("32,015");
+  await expect(page.locator(".a-cash")).toContainText("32.015");
   await expect(
     page.locator("summary").filter({ hasText: "الرواتب" }),
   ).toHaveCount(0);
@@ -98,7 +98,7 @@ test("cash, filters, reports and saved suggestions share one journal", async ({
   await capture("mobile", 390, 844);
   await button("التقارير").click();
   await expect(page.getByLabel("فترة التقرير")).toHaveValue("2027-04");
-  await expect(page.locator(".f-trend")).toContainText("32,015");
+  await expect(page.locator(".f-trend")).toContainText("32.015");
   await capture("reports-mobile", 390, 844);
   await capture("reports", 1440, 1100);
   await button("نسبة الهدف").click();
@@ -107,7 +107,7 @@ test("cash, filters, reports and saved suggestions share one journal", async ({
   await capture("transactions", 1440, 1050);
   await page.getByLabel("المصدر", { exact: true }).selectOption("Mavely");
   await expect(ledger.locator("button")).toHaveCount(2);
-  await expect(ledger.locator("button").first()).toContainText("32,200");
+  await expect(ledger.locator("button").first()).toContainText("32.200");
   await button("تسجيل دخل").click();
   await drawer.locator("select").first().selectOption("gift");
   await drawer.locator("[name=name]").fill("مناسبة");
@@ -129,7 +129,7 @@ test("cash, filters, reports and saved suggestions share one journal", async ({
   await button("حفظ مصروف").click();
   await expect(drawer).toHaveCount(0);
   await page.reload();
-  await expect(page.locator(".a-cash")).toContainText("32,115.10");
+  await expect(page.locator(".a-cash")).toContainText("32.115");
   await button("المصادر والتصنيفات").click();
   await expect(button("إخفاء السفر")).toBeVisible();
   await expect(button("إخفاء مناسبة")).toHaveCount(0);
@@ -141,14 +141,14 @@ test("cash, filters, reports and saved suggestions share one journal", async ({
   await button("تعديل أو حذف").click();
   await drawer.locator("[name=amount]").fill("15.25");
   await button("حفظ التصحيح").click();
-  await expect(ledger).toContainText("32,125.10");
+  await expect(ledger).toContainText("32.125");
   await ledger.locator("button").click();
   await button("تعديل أو حذف").click();
   await button("حذف السجل").click();
   await button("تأكيد الحذف").click();
   await expect(ledger.locator("button")).toHaveCount(0);
   await button("النظرة العامة").click();
-  await expect(page.locator(".a-cash")).toContainText("32,140.35");
+  await expect(page.locator(".a-cash")).toContainText("32.140");
 
   // Another device paid the final salary in April after the contract ended.
   // A background refresh must not give the open form that newer revision.
@@ -182,10 +182,10 @@ test("cash, filters, reports and saved suggestions share one journal", async ({
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect(button("حفظ مصروف")).toBeDisabled();
   await button("تحديث السجل قبل المتابعة").click();
-  await expect(page.locator(".a-cash")).toContainText("29,140.35");
+  await expect(page.locator(".a-cash")).toContainText("29.140");
   await page.locator("summary").filter({ hasText: "الرواتب" }).click();
   await page.getByLabel("إحصائيات الرواتب حسب الشهر").selectOption("2027-04");
   await expect(page.getByText("المدفوع حسب تاريخ الدفع")).toContainText(
-    "3,000 درهم",
+    "3.000 درهم",
   );
 });

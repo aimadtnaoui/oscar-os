@@ -335,3 +335,12 @@ export const byDay = (a: Entry, b: Entry) =>
   Number(b.kind === "opening") - Number(a.kind === "opening") ||
   // Original insertion order breaks ties, including legacy entries without times.
   (a.time ?? "").localeCompare(b.time ?? "");
+
+// Reversible retirement of the legacy occasion. Never delete its journal or payments.
+export function retiredOccasion(entry: Partial<Entry>, year: number) {
+  return (
+    year === 2027 &&
+    entry.mode === "event" &&
+    /^(ال)?خطوبة$/.test(entry.name?.trim() ?? "")
+  );
+}

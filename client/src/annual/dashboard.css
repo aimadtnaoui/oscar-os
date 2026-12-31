@@ -737,3 +737,9 @@
     font-size: 0.95rem;
   }
 }
+.d-plan-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+}

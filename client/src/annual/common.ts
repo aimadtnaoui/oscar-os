@@ -39,7 +39,7 @@ export function units(v: string | bigint) {
 }
 export const moneyNumber = (n: bigint | string) =>
   units(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-export const mad = (n: bigint | string) => moneyNumber(n) + " درهم";
+export { mad } from "../../../shared/dirham";
 export const photoUrl = (id: string) => "/api/annual/image/" + id;
 export const display = (e: Entry) => e.name ?? e.category ?? kinds[e.kind];
 export const title = (e: Entry, rows: Entry[]) => {

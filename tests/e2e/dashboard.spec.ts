@@ -131,14 +131,14 @@ test("dashboard uses live journals for shortcuts, pins, habit marks and detail l
       (await post({ year, request: randomUUID(), revision, pins })).status(),
     ).toBe(422);
   await home.click();
-  await expect(cash).toContainText("24,750 درهم");
+  await expect(cash).toContainText("24.750 درهم");
   await button("تسجيل مدخول").click();
   await drawer.locator("[name=name]").fill("Mavely");
   await drawer.locator("[name=amount]").fill("250");
   await button("حفظ دخل مكتسب").click();
-  await expect(cash).toContainText("25,000 درهم");
+  await expect(cash).toContainText("25.000 درهم");
   await expect(page.locator(".d-goal")).toContainText("31.25%");
-  await expect(page.locator(".d-goal")).toContainText("55,000 درهم");
+  await expect(page.locator(".d-goal")).toContainText("55.000 درهم");
   await expect(page.locator(".d-alerts")).toContainText(
     "الموعد القادم بعد 5 أيام · 2027-04-20",
   );
@@ -182,16 +182,16 @@ test("dashboard uses live journals for shortcuts, pins, habit marks and detail l
   await drawer.locator("[name=name]").fill("عناية");
   await drawer.locator("[name=amount]").fill("250.50");
   await button("حفظ جلسة بروتين").click();
-  await expect(cash).toContainText("24,749.50 درهم");
+  await expect(cash).toContainText("24.749 درهم");
   await expect(page.locator(".d-alerts")).not.toContainText("بروتين");
   await page.locator(".d-latest .f-ledger button").first().click();
-  await expect(drawer).toContainText("250.50 درهم");
+  await expect(drawer).toContainText("250 درهم");
   await button("إغلاق").click();
   await page.getByRole("link", { name: "عرض جميع العمليات" }).click();
   await expect(page.locator(".f-tabs [aria-pressed=true]")).toHaveText(
     "العمليات",
   );
   await expect(
-    page.locator(".f-ledger button").filter({ hasText: "250.50 درهم" }),
+    page.locator(".f-ledger button").filter({ hasText: "250 درهم" }),
   ).toHaveCount(1);
 });

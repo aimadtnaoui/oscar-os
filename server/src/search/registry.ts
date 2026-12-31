@@ -1,3 +1,13 @@
+import { mad } from "../../../shared/dirham.js";
+import { localDay } from "../../../shared/discipline.js";
+import {
+  standardGoals,
+  coreTitles,
+  lastMonth,
+  firstMonth,
+  adjacent,
+} from "../../../shared/monthly.js";
+import { retiredOccasion } from "../../../shared/annual/model.js";
 import { decodePlan } from "../monthly/store.js";
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { kinds, type Kind, type Entry } from "../../../shared/annual/model.js";
@@ -11,6 +21,7 @@ import {
 
 type Context = {
   c: PoolConnection;
+  today: string;
   input: SearchInput;
   add: ReturnType<typeof ranking<Target>>["add"];
   stopped: () => boolean;
@@ -103,6 +114,10 @@ const annual: Adapter = {
     await scan(
       ctx,
       `SELECT e.change_id sort_key,e.entity_key search_id,c.year_number,e.entry_type,e.details,
+      CASE WHEN c.year_number=2027 AND e.entry_type IN ('task','occurred') THEN
+        (SELECT parent.details FROM annual_entries parent JOIN annual_changes pc ON pc.id=parent.change_id
+        WHERE parent.entity_key=e.goal_key AND pc.year_number=2027 AND parent.entry_type='goal'
+        ORDER BY parent.change_id DESC LIMIT 1) END AS parent_goal,
       CAST(e.event_day AS CHAR) event_date,CAST(e.amount_centimes AS CHAR) cents
       FROM annual_entries e JOIN annual_changes c ON c.id=e.change_id
       WHERE e.removed=0 AND e.entry_type IN (${[...allowed.keys()].map(() => "?").join(",")})
@@ -116,10 +131,13 @@ const annual: Adapter = {
           area = allowed.get(k);
         if (!area) return;
         const d: Partial<Entry> = decode(r.details);
-        const cents: string | undefined = r.cents?.padStart(3, "0");
-        const amount = cents
-          ? cents.slice(0, -2) + "." + cents.slice(-2) + " درهم"
-          : "";
+        if (
+          (k === "goal" && retiredOccasion(d, r.year_number)) ||
+          (r.parent_goal &&
+            retiredOccasion(decode(r.parent_goal), r.year_number))
+        )
+          return;
+        const amount = r.cents ? mad(r.cents) : "";
         ctx.add(
           { section: area, id: r.search_id, year: r.year_number },
           {
@@ -292,6 +310,21 @@ const monthly: Adapter = {
   sections: ["monthly"],
   run(ctx) {
     const year = ctx.input.year;
+    const limit = lastMonth(ctx.today);
+    const start = year ? year + "-01" : firstMonth;
+    let jan = false;
+    for (
+      let m = start;
+      m <= limit && (!year || m.startsWith(year + "-")) && !ctx.stopped();
+    ) {
+      for (const [key, title] of Object.entries(coreTitles))
+        ctx.add(
+          { section: "monthly", year: +m.slice(0, 4), id: m + "/core-" + key },
+          { title, text: m },
+        );
+      if (m === limit) break;
+      m = adjacent(m, true);
+    }
     return scan(
       ctx,
       "SELECT month_key AS search_id,payload FROM monthly_plans WHERE " +
@@ -300,7 +333,8 @@ const monthly: Adapter = {
       year ? [year + "-01", year + "-12"] : [],
       (r) => {
         const month: string = r.search_id,
-          plan = decodePlan(r.payload);
+          plan = standardGoals(month, decodePlan(r.payload));
+        if (month === firstMonth) jan = true;
         const target = (key: string): Target => ({
           section: "monthly",
           year: +month.slice(0, 4),
@@ -309,7 +343,7 @@ const monthly: Adapter = {
         for (const g of plan.goals)
           ctx.add(target(g.id), {
             title: g.title,
-            text: text(month, g.unit, ...g.logs.map((l) => l.note)),
+            text: text(month, g.unit, g.note, ...g.logs.map((l) => l.note)),
           });
         const v = plan.review;
         if (v)
@@ -320,7 +354,15 @@ const monthly: Adapter = {
       },
       undefined,
       12,
-    );
+    ).then(() => {
+      if (!jan && (!year || year === 2027))
+        for (const g of standardGoals(firstMonth, { goals: [], review: null })
+          .goals)
+          ctx.add(
+            { section: "monthly", year: 2027, id: firstMonth + "/" + g.id },
+            { title: g.title, text: firstMonth },
+          );
+    });
   },
 };
 export const registry: Adapter[] = [
@@ -338,12 +380,13 @@ export async function search(
   c: PoolConnection,
   input: SearchInput,
   stopped = () => false,
+  today = localDay(new Date()),
 ) {
   const { add, results } = ranking<Target>(input.query);
   for (const adapter of registry) {
     if (stopped()) break;
     if (!input.section || adapter.sections.includes(input.section))
-      await adapter.run({ c, input, add, stopped });
+      await adapter.run({ c, input, add, stopped, today });
   }
   return results();
 }

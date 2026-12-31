@@ -65,7 +65,7 @@ describe("Smart pace", () => {
         net: { values: ["0", "-99"], percent: 0 },
         pay: { value: "500" },
         aid: { value: "800" },
-        earned: { value: "1201", percent: 100 },
+        earned: { value: "1201", percent: 120.1 },
       },
     });
     entries[4]!.amount = "2000";

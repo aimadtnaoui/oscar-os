@@ -1,3 +1,5 @@
+import { mad as money } from "../../../shared/dirham.js";
+import { results } from "../monthly/results.js";
 import type { MySql2Database } from "drizzle-orm/mysql2";
 import { firstYear } from "../../../shared/workspace.js";
 import { readPlan } from "../monthly/store.js";
@@ -83,15 +85,6 @@ export function deadlines(
   return list;
 }
 
-function money(amount: bigint) {
-  return (
-    String(amount / 100n) +
-    "." +
-    String(amount % 100n).padStart(2, "0") +
-    " درهم"
-  );
-}
-
 export async function candidates(
   db: MySql2Database,
   c: Connection,
@@ -147,6 +140,31 @@ export async function candidates(
           ),
         );
       }
+  }
+  if (p.goal.enabled && year >= firstYear) {
+    for (const m of new Set([yesterday.slice(0, 7), w.today.slice(0, 7)])) {
+      if (+m.slice(0, 4) < firstYear) continue;
+      const { plan } = await readPlan(c, m);
+      const pending = plan.goals.filter((g) => g.reminder && w.due(g.reminder));
+      if (!pending.length) continue;
+      const b = await read(+m.slice(0, 4));
+      const scores = results(
+        m,
+        w.today,
+        plan,
+        b.entries,
+        await loadHabits(db, b.year),
+      );
+      for (const g of pending)
+        if (!scores.series[g.id]!.done)
+          list.push(
+            notice(
+              "goal",
+              "monthly:" + m + ":" + g.id + ":" + g.reminder,
+              "خطة " + m + " · " + g.title,
+            ),
+          );
+    }
   }
   for (const d of [yesterday, w.today]) {
     const y = Number(d.slice(0, 4));

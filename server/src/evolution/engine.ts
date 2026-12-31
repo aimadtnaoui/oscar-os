@@ -1,3 +1,5 @@
+import { targetsFor } from "../monthly/targets.js";
+import { standardGoals } from "../../../shared/monthly.js";
 import { results } from "../monthly/results.js";
 import type { Axis, Metrics } from "../../../shared/evolution.js";
 import { type Sources, point, line } from "./core.js";
@@ -34,23 +36,18 @@ const providers: Record<Axis, (s: Sources) => void> = {
   monthly(s) {
     const data = new Map<string, { planned: number; achieved: number[] }>();
     for (const [month, plan] of s.plans ?? []) {
-      if (!plan.goals.length) continue;
       const book = s.books.find((b) => b.year === +month.slice(0, 4));
       if (!book) continue;
-      const { series } = results(
+      const { core } = targetsFor(month, s.window.today, book.entries);
+      const goals = [...core, ...standardGoals(month, plan).goals];
+      const { achieved } = results(
         month,
         s.window.today,
-        plan,
+        { ...plan, goals },
         book.entries,
         s.habits,
       );
-      const achieved = series[plan.goals[0]!.id]!.values.map(
-        (_, i) =>
-          plan.goals.filter(
-            (g) => BigInt(series[g.id]!.values[i]!) >= BigInt(g.target),
-          ).length,
-      );
-      data.set(month, { planned: plan.goals.length, achieved });
+      data.set(month, { planned: goals.length, achieved });
     }
     s.result.lines.monthlyGoals = ["المحققة", "المحددة"].map((label, i) => {
       const count = (day: string) => {

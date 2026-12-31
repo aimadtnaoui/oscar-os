@@ -1,17 +1,21 @@
 import { useState, type FormEvent } from "react";
-import { Rule, toUnits } from "../../../shared/annual/model";
+import { Rule, toUnits, type Goal } from "../../../shared/annual/model";
 import {
   sources,
+  sourceUnit,
+  firstMonth,
+  lastMonth,
   monthEnd,
   type MonthlyFrame,
   type MonthlyGoal,
+  type Core,
   type MonthlyChange,
   type Log,
 } from "../../../shared/monthly";
 import { mad, units } from "../annual/common";
 import { useHold } from "../history/controls";
 
-export type Save = (change: MonthlyChange) => Promise<void>;
+export type Save = (change: MonthlyChange, month?: string) => Promise<void>;
 type Props = { data: MonthlyFrame; save: Save };
 function numberField(raw: string) {
   const value = toUnits(raw);
@@ -37,100 +41,155 @@ function useForm() {
 }
 export function GoalForm({ data, save, g }: { g?: MonthlyGoal } & Props) {
   const [source, set] = useState(g?.source ?? "manual");
+  const [month, choose] = useState(data.month);
+  const [link, connect] = useState(g?.annual ?? "");
   const { submit, error } = useForm();
+  const fixed = source === "check" || source === "clean";
+  const manual = source === "manual";
+  const suggested: Partial<Record<Goal["mode"], MonthlyGoal["source"]>> = {
+    income: "net",
+    debt: "pay",
+    clean: "clean",
+    members: "growth",
+    care: "hair",
+    support: "aid",
+  };
   return (
     <form
       className="mp-form"
       onSubmit={submit((get) => {
         const title = get("title");
-        const unit =
-          source === "manual"
-            ? get("unit")
-            : source === "habits"
-              ? "مرة"
-              : "درهم";
+        const unit = manual ? get("unit") : sourceUnit(source);
         if (!title || !unit) throw new Rule("أدخل اسم الهدف والوحدة.");
-        void save({
-          action: "save",
-          goal: {
-            id: g?.id ?? crypto.randomUUID(),
-            title,
-            source,
-            unit,
-            target: numberField(get("target")),
-            annual: get("annual") || null,
+        void save(
+          {
+            action: "save",
+            goal: {
+              id: g?.id ?? crypto.randomUUID(),
+              title,
+              source,
+              unit,
+              target: fixed ? "100" : numberField(get("target")),
+              annual: link || null,
+              note: get("note"),
+              reminder: get("reminder") || undefined,
+            },
           },
-        });
+          month,
+        );
       })}
     >
       <label>
         اسم الهدف الشهري
-        <input name="title" required maxLength={120} defaultValue={g?.title} />
+        <input required name="title" maxLength={120} defaultValue={g?.title} />
+      </label>
+      <label>
+        الشهر والسنة
+        <input
+          type="month"
+          value={month}
+          min={firstMonth}
+          max={lastMonth(data.today)}
+          required
+          disabled={!!g}
+          onChange={(e) => {
+            choose(e.target.value);
+            connect("");
+          }}
+        />
       </label>
       <label>
         الارتباط السنوي
-        <select name="annual" defaultValue={g?.annual ?? ""}>
+        <select
+          name="annual"
+          value={link}
+          onChange={(e) => {
+            const id = e.target.value;
+            connect(id);
+            const chosen = data.links.find((l) => l.id === id);
+            if (chosen && !g?.logs.length)
+              set(suggested[chosen.mode] ?? "check");
+          }}
+        >
           <option value="">هدف مستقل</option>
           {g?.annual && !data.links.some((l) => l.id === g.annual) && (
             <option value={g.annual}>هدف سابق غير متاح</option>
           )}
-          {data.links.map((l) => (
-            <option value={l.id} key={l.id}>
-              {l.name}
-            </option>
-          ))}
+          {month.slice(0, 4) === data.month.slice(0, 4) &&
+            data.links.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
         </select>
       </label>
+      {month.slice(0, 4) !== data.month.slice(0, 4) && (
+        <small>افتح شهر السنة الأخرى لربط أهدافها السنوية.</small>
+      )}
       <label>
-        مصدر الإنجاز
+        طريقة التتبع ومصدر الإنجاز
         <select
+          disabled={!!g?.logs.length}
           value={source}
           onChange={(e) => set(e.target.value as typeof source)}
-          disabled={!!g?.logs.length}
         >
-          {Object.entries(sources).map(([id, label]) => (
-            <option value={id} key={id}>
-              {label}
+          {Object.entries(sources).map(([id, title]) => (
+            <option key={id} value={id}>
+              {title}
             </option>
           ))}
         </select>
       </label>
       <small>
-        الربط للتنظيم. يُحسب التقدم من المصدر المحدد للشهر كله، ولا يغيّر الهدف
-        السنوي.
+        الربط للتنظيم فقط. لا يضيف الإنجاز الشهري حركة مالية أو قراءة جديدة.
         {source === "net" &&
-          " يشمل الصافي القروض والتسديدات المؤرخة ويستثني الرصيد السابق والتخصيصات."}
+          " يشمل الصافي الاقتراض والتسديد المؤرخ دون الرصيد الافتتاحي."}
       </small>
-      <div className="mp-pair">
-        <label>
-          المستهدف
-          <input
-            name="target"
-            inputMode="decimal"
-            required
-            defaultValue={g ? units(g.target) : ""}
-          />
-        </label>
-        <label>
-          الوحدة
-          <input
-            key={source}
-            name="unit"
-            required
-            maxLength={24}
-            readOnly={source !== "manual" || !!g?.logs.length}
-            defaultValue={
-              source === "manual"
-                ? g?.source === "manual"
-                  ? g.unit
-                  : "مرة"
-                : source === "habits"
-                  ? "مرة"
-                  : "درهم"
-            }
-          />
-        </label>
-      </div>
+      {!fixed && (
+        <div className="mp-pair" key={source}>
+          <label>
+            {source === "ceiling" ? "سقف المصاريف" : "المستهدف"}
+            <input
+              required
+              name="target"
+              inputMode="decimal"
+              defaultValue={
+                g?.source === source
+                  ? units(g.target)
+                  : source === "hair"
+                    ? "1"
+                    : ""
+              }
+            />
+          </label>
+          <label>
+            الوحدة
+            <input
+              name="unit"
+              required
+              maxLength={24}
+              readOnly={!manual || !!g?.logs.length}
+              defaultValue={
+                manual && g?.source === "manual" ? g.unit : sourceUnit(source)
+              }
+            />
+          </label>
+        </div>
+      )}
+      <label>
+        ملاحظة اختيارية
+        <input name="note" maxLength={300} defaultValue={g?.note} />
+      </label>
+      <label>
+        تذكير اختياري بتوقيت المغرب
+        <input
+          type="datetime-local"
+          name="reminder"
+          min={month + "-01T00:00"}
+          max={month ? monthEnd(month) + "T23:59" : undefined}
+          defaultValue={g?.reminder}
+        />
+      </label>
       {error}
       <button className="primary">حفظ الهدف</button>
     </form>
@@ -156,7 +215,7 @@ export function LogForm({
             item: {
               id: item?.id ?? crypto.randomUUID(),
               day: get("day"),
-              value: numberField(get("value")),
+              value: g.source === "check" ? "100" : numberField(get("value")),
               note: get("note"),
             },
           }),
@@ -170,18 +229,20 @@ export function LogForm({
           min={data.month + "-01"}
           max={max}
           required
-          defaultValue={item?.day ?? max}
+          defaultValue={item?.day ?? (max === data.today ? max : "")}
         />
       </label>
-      <label>
-        الإنجاز ({g.unit})
-        <input
-          name="value"
-          required
-          inputMode="decimal"
-          defaultValue={item ? units(item.value) : ""}
-        />
-      </label>
+      {g.source !== "check" && (
+        <label>
+          الإنجاز ({g.unit})
+          <input
+            name="value"
+            required
+            inputMode="decimal"
+            defaultValue={item ? units(item.value) : ""}
+          />
+        </label>
+      )}
       <label>
         ملاحظة اختيارية
         <input name="note" maxLength={300} defaultValue={item?.note} />
@@ -199,10 +260,11 @@ const questions = {
 };
 export function ReviewForm({ data, save }: Props) {
   const {
-    plan: { goals, review },
+    plan: { review },
     completed,
     series,
   } = data;
+  const goals = [...data.core, ...data.plan.goals];
   const { submit } = useForm();
   return (
     <form
@@ -225,6 +287,8 @@ export function ReviewForm({ data, save }: Props) {
         {Object.entries({
           المحددة: goals.length,
           المحققة: completed,
+          "نسبة الإنجاز": Math.round((completed * 100) / goals.length) + "%",
+          "الدين المتبقي": mad(data.debt),
           "غير المكتملة": goals.length - completed,
           "الدخل المكتسب": mad(data.earned),
           المصاريف: mad(data.expenses),
@@ -236,14 +300,55 @@ export function ReviewForm({ data, save }: Props) {
           </div>
         ))}
       </div>
+      <section className="mp-summary">
+        {data.core.map((g) => {
+          const score = series[g.id]!;
+          const format = (n: string | bigint) =>
+            g.source === "growth" ? units(n) + " عضو" : mad(n);
+          const delta = BigInt(score.value) - BigInt(g.target);
+          const next = data.nextTargets?.[g.source as Core];
+          return (
+            <div key={g.id}>
+              <strong>{g.title}</strong>
+              <p>
+                المستهدف {format(g.target)} · الفعلي{" "}
+                {score.unknown ? "—" : format(score.value)}
+              </p>
+              {!score.unknown && (
+                <p>
+                  {delta < 0n ? "العجز " : "الفائض "}
+                  {format(delta < 0n ? -delta : delta)}
+                </p>
+              )}
+              {next && <small>الشهر المقبل · {format(next.adjusted)}</small>}
+            </div>
+          );
+        })}
+        {data.awards
+          .filter((a) => a.day.startsWith(data.month))
+          .map((a) => (
+            <p key={a.key}>
+              {a.day} ·{" "}
+              {a.kind === "pay"
+                ? "تسديد الديون"
+                : a.kind === "growth"
+                  ? a.level + " عضو"
+                  : mad(BigInt(a.level) * 100n)}
+            </p>
+          ))}
+        {!!data.records.length && (
+          <small>الأرقام القياسية · {data.records.join(" · ")}</small>
+        )}
+      </section>
       {goals.length > completed && (
         <div>
           <strong>الأهداف غير المحققة</strong>
           {goals
-            .filter((g) => series[g.id]!.percent < 100)
+            .filter((g) => !series[g.id]!.done)
             .map((g) => (
               <p key={g.id}>
-                {g.title} · {series[g.id]!.percent}%
+                {g.title} ·{" "}
+                {series[g.id]!.unknown ? "—" : series[g.id]!.percent + "%"}
               </p>
             ))}
         </div>

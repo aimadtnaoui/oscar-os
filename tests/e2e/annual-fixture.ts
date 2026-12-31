@@ -8,19 +8,21 @@ import { hashPassword } from "../../server/src/owner/password";
 import { closeBrowserServer, engines, isolatedDatabase } from "../isolated";
 
 export const test = base.extend<{
+  annualDay: string;
   annual: {
     capture: (name: string, width: number, height: number) => Promise<void>;
     origin: string;
     notifyAt: (now: Date) => Promise<void>;
   };
 }>({
-  annual: async ({ page }, use) => {
+  annualDay: "2027-04-15",
+  annual: async ({ page, annualDay }, use) => {
     base.setTimeout(180000);
     const isolated = await isolatedDatabase(
       engines.find((e) => e.version === "12.3.4")!.image,
     );
     const password = randomBytes(24).toString("hex");
-    const day = "2027-04-15";
+    const day = annualDay;
     const access = {
       database: isolated.db,
       hash: await hashPassword(password),
@@ -61,7 +63,7 @@ export const test = base.extend<{
       if (!addr || typeof addr === "string") throw new Error();
       access.origin = "http://127.0.0.1:" + addr.port;
       await isolated.bootstrap();
-      await page.clock.setFixedTime(new Date("2027-04-15T09:30Z"));
+      await page.clock.setFixedTime(new Date(day + "T09:30Z"));
       await page.goto(access.origin + "/#goals");
       await page.locator("#password").fill(password);
       await page.locator("#password").press("Enter");
