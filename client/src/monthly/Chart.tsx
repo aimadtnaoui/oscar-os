@@ -11,6 +11,7 @@ type Props = {
   target: string;
   format: (value: string) => string;
   monthly?: boolean;
+  planFraction?: number;
   children?: ReactNode;
 };
 
@@ -23,6 +24,7 @@ export function PaceChart({
   target,
   format,
   monthly = false,
+  planFraction = 1,
   children,
 }: Props) {
   const [selected, select] = useState<string>();
@@ -105,15 +107,17 @@ export function PaceChart({
               stroke="var(--line)"
             />
           ))}
-          <line
-            x1={x(0)}
-            y1={y(0)}
-            x2={x(days)}
-            y2={y(goal)}
-            stroke="var(--muted)"
-            strokeDasharray="5 5"
-            strokeWidth="1.5"
-          />
+          {planFraction > 0 && (
+            <line
+              x1={x(0)}
+              y1={y(0)}
+              x2={x(days * planFraction)}
+              y2={y(goal * planFraction)}
+              stroke="var(--muted)"
+              strokeDasharray="5 5"
+              strokeWidth="1.5"
+            />
+          )}
           {marker && (
             <>
               <polyline
