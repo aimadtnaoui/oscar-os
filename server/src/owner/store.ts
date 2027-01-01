@@ -49,75 +49,69 @@ async function snapshot(
   });
 }
 
+export async function reserveLegacy(tx: MySql2Database) {
+  await tx
+    .insert(attempts)
+    .values({ id: owner, startedMs: Date.now(), attempts: 0 })
+    .onDuplicateKeyUpdate({ set: { id: owner } });
+  const [row] = await tx
+    .select()
+    .from(attempts)
+    .where(eq(attempts.id, owner))
+    .for("update");
+  if (!row) throw new Error("Login window unavailable");
+  const now = Date.now();
+  const left = row.startedMs + windowMs - now;
+  if (left > 0 && row.attempts >= 6) return Math.ceil(left / 1000);
+  await tx
+    .update(attempts)
+    .set(
+      left <= 0
+        ? { startedMs: now, attempts: 1 }
+        : { attempts: row.attempts + 1 },
+    )
+    .where(eq(attempts.id, owner));
+  return 0;
+}
+export async function issue(
+  tx: MySql2Database,
+  tokenHash: string,
+  previous: string | undefined,
+  expiresMs: number,
+) {
+  // Initialize only after a successful password check. Never replace preferences.
+  await tx
+    .update(attempts)
+    .set({ attempts: 0, startedMs: Date.now() })
+    .where(eq(attempts.id, owner));
+  await tx
+    .insert(years)
+    .values({ year: firstYear })
+    .onDuplicateKeyUpdate({ set: { year: firstYear } });
+  await tx
+    .insert(settings)
+    .values({
+      id: owner,
+      activeYear: firstYear,
+      timeZone: "Africa/Casablanca",
+      currency: "MAD",
+      hourCycle: 24,
+    })
+    .onDuplicateKeyUpdate({ set: { id: owner } });
+  await tx
+    .delete(sessions)
+    .where(
+      or(
+        lte(sessions.expiresMs, Date.now()),
+        previous ? eq(sessions.tokenHash, previous) : undefined,
+      ),
+    );
+
+  await tx.insert(sessions).values({ tokenHash, expiresMs });
+  return snapshot(tx, expiresMs);
+}
 export function ownerStore(database: Database) {
   return {
-    // One owner, one shared limit across replicas. Never trust a forwarded IP.
-    reserveAttempt() {
-      return database.withSession((db) =>
-        db.transaction(async (tx) => {
-          await tx
-            .insert(attempts)
-            .values({ id: owner, startedMs: Date.now(), attempts: 0 })
-            .onDuplicateKeyUpdate({ set: { id: owner } });
-          const [row] = await tx
-            .select()
-            .from(attempts)
-            .where(eq(attempts.id, owner))
-            .for("update");
-          if (!row) throw new Error("Login window unavailable");
-          const now = Date.now();
-          const left = row.startedMs + windowMs - now;
-          if (left > 0 && row.attempts >= 6) return Math.ceil(left / 1000);
-          await tx
-            .update(attempts)
-            .set(
-              left <= 0
-                ? { startedMs: now, attempts: 1 }
-                : { attempts: row.attempts + 1 },
-            )
-            .where(eq(attempts.id, owner));
-          return 0;
-        }),
-      );
-    },
-
-    issue(tokenHash: string, previous: string | undefined) {
-      return database.withSession((db) =>
-        db.transaction(async (tx) => {
-          // Initialize only after a successful password check. Never replace preferences.
-          await tx
-            .update(attempts)
-            .set({ attempts: 0, startedMs: Date.now() })
-            .where(eq(attempts.id, owner));
-          await tx
-            .insert(years)
-            .values({ year: firstYear })
-            .onDuplicateKeyUpdate({ set: { year: firstYear } });
-          await tx
-            .insert(settings)
-            .values({
-              id: owner,
-              activeYear: firstYear,
-              timeZone: "Africa/Casablanca",
-              currency: "MAD",
-              hourCycle: 24,
-            })
-            .onDuplicateKeyUpdate({ set: { id: owner } });
-          await tx
-            .delete(sessions)
-            .where(
-              or(
-                lte(sessions.expiresMs, Date.now()),
-                previous ? eq(sessions.tokenHash, previous) : undefined,
-              ),
-            );
-          const expiresMs = Date.now() + lifetime;
-          await tx.insert(sessions).values({ tokenHash, expiresMs });
-          return snapshot(tx, expiresMs);
-        }),
-      );
-    },
-
     workspace(tokenHash: string, change?: Settings | NewYear) {
       return database.withSession((db) =>
         db.transaction(async (tx) => {
@@ -137,10 +131,15 @@ export function ownerStore(database: Database) {
       );
     },
 
-    revoke(tokenHash: string, device = "") {
+    revoke(tokenHash: string, device = "", trust = "") {
       return database.withSession((db, c) =>
         db.transaction(async (tx) => {
           await tx.delete(sessions).where(eq(sessions.tokenHash, tokenHash));
+          if (trust || tokenHash)
+            await c.execute(
+              "DELETE FROM owner_devices WHERE session_hash=? OR trust_hash=?",
+              [tokenHash, trust],
+            );
           await c.execute(
             "UPDATE push_devices SET sealed=NULL WHERE session_id=? OR device_id=?",
             [tokenHash, device],

@@ -17,12 +17,13 @@ import { annual, privatePhoto } from "../annual/store.js";
 import { input, Rule } from "../../../shared/annual/model.js";
 import { disciplineRequest } from "../../../shared/discipline.js";
 import { discipline } from "../discipline/store.js";
-import { createHmac, randomBytes } from "node:crypto";
+import { authAction } from "../../../shared/auth.js";
+import { authenticate, digest, mode } from "./auth.js";
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { addYear, preferences } from "../../../shared/workspace.js";
 import type { createDatabase } from "../database/database.js";
-import { validHash, verifyPassword } from "./password.js";
+import { validHash } from "./password.js";
 import { lifetime, ownerStore } from "./store.js";
 
 // Receipts belong to the requesting tab, not to a persisted snapshot.
@@ -35,7 +36,10 @@ function journalResponse(req: Request, res: Response, result: object) {
   );
 }
 
-const login = z.strictObject({ password: z.string().min(1).max(256) });
+const login = z.strictObject({
+  password: z.string().min(1).max(256),
+  trust: z.boolean().optional(),
+});
 const zones = new Set([...Intl.supportedValuesOf("timeZone"), "UTC"]);
 const currencies = new Set(Intl.supportedValuesOf("currency"));
 const update = preferences.refine(
@@ -75,8 +79,6 @@ export function ownerRoutes(access?: OwnerAccess) {
     sameSite: "strict",
   } as const;
   // A password rotation also invalidates every existing session.
-  const digest = (hash: string, value: string) =>
-    createHmac("sha256", hash).update(value).digest("hex");
   function token(req: Request) {
     const found = req.headers.cookie
       ?.split(";")
@@ -150,6 +152,7 @@ export function ownerRoutes(access?: OwnerAccess) {
   routes.use(
     [
       "/login",
+      "/auth",
       "/logout",
       "/settings",
       "/years",
@@ -174,28 +177,78 @@ export function ownerRoutes(access?: OwnerAccess) {
     },
   );
 
-  routes.post("/login", async (req, res) => {
-    if (!access || !store) return unavailable(res);
-    const parsed = login.safeParse(req.body);
+  const trustCookie = secure ? "__Host-oscar-trust" : "oscar-local-trust";
+  const ticketCookie = secure ? "__Host-oscar-reset" : "oscar-local-reset";
+  function identity(req: Request) {
+    const proof = (cookie: string, prefix: string) => {
+      const v = req.headers.cookie
+        ?.split(";")
+        .map((s) => s.trim())
+        .find((s) => s.startsWith(cookie + "="))
+        ?.slice(cookie.length + 1);
+      return access && v && /^[\w-]{43}$/.test(v)
+        ? digest(access.hash, prefix + ":" + v)
+        : "";
+    };
+    return {
+      key: token(req) ?? "",
+      trusted: proof(trustCookie, "trust"),
+      ticket: proof(ticketCookie, "reset"),
+      push: currentDevice(req),
+      ua: req.get("user-agent") ?? "",
+    };
+  }
+  routes.post(["/login", "/auth"], async (req, res) => {
+    if (!access) return unavailable(res);
+    const legacy = req.path === "/login";
+    const parsed = legacy
+      ? login.safeParse(req.body)
+      : authAction.safeParse(req.body);
     if (!parsed.success) return invalid(res);
-    if (busy) {
+    const cmd =
+      "action" in parsed.data
+        ? parsed.data
+        : { action: "login" as const, ...parsed.data };
+    if (!legacy && cmd.action === "login") return invalid(res);
+    const heavy = !["pulse", "pause", "lock", "devices"].includes(cmd.action);
+    if (heavy && busy) {
       res.set("Retry-After", "2");
       return reject(res, 429, "BUSY");
     }
-    busy = true;
+    if (heavy) busy = true;
     try {
-      const retry = await store.reserveAttempt();
-      if (retry) {
-        res.set("Retry-After", String(retry));
-        return reject(res, 429, "RATE_LIMITED");
+      const result = await authenticate(access, identity(req), cmd);
+      if (result.retry) res.set("Retry-After", String(result.retry));
+      if (result.status >= 400)
+        return reject(
+          res,
+          result.status,
+          result.status === 429
+            ? "RATE_LIMITED"
+            : result.status === 503
+              ? "UNAVAILABLE"
+              : "INVALID_ACCESS",
+        );
+      if (result.session)
+        res.cookie(name, result.session, { ...options, maxAge: lifetime });
+      if (result.mode) res.set("X-Oscar-Access", JSON.stringify(result.mode));
+      if (result.trust !== undefined) {
+        if (result.trust)
+          res.cookie(trustCookie, result.trust, {
+            ...options,
+            maxAge: 30 * lifetime,
+          });
+        else res.clearCookie(trustCookie, options);
       }
-      if (!(await verifyPassword(parsed.data.password, access.hash)))
-        return reject(res, 401, "INVALID_LOGIN");
-      const value = randomBytes(32).toString("base64url");
-      const result = await store.issue(digest(access.hash, value), token(req));
-      res.cookie(name, value, { ...options, maxAge: lifetime }).json(result);
+      if (result.ticket)
+        res.cookie(ticketCookie, result.ticket, { ...options, maxAge: 300000 });
+      else if (result.ticket === "" || result.session)
+        res.clearCookie(ticketCookie, options);
+      if (cmd.action === "reset") res.clearCookie(name, options);
+      if (result.body) return res.json(result.body);
+      res.status(204).end();
     } finally {
-      busy = false;
+      if (heavy) busy = false;
     }
   });
 
@@ -245,7 +298,9 @@ export function ownerRoutes(access?: OwnerAccess) {
   });
   routes.post("/logout", async (req, res) => {
     const key = token(req);
-    if (key && store) await store.revoke(key, currentDevice(req));
+    if (store)
+      await store.revoke(key ?? "", currentDevice(req), identity(req).trusted);
+    res.clearCookie(trustCookie, options).clearCookie(ticketCookie, options);
     res.clearCookie(deviceCookie, options);
     res.clearCookie(name, options).status(204).end();
   });
@@ -253,7 +308,11 @@ export function ownerRoutes(access?: OwnerAccess) {
   routes.get("/session", async (req, res) => {
     const key = token(req);
     const current = key && store ? await store.workspace(key) : null;
-    if (key && !current) res.clearCookie(name, options);
+    if (access)
+      res.set(
+        "X-Oscar-Access",
+        JSON.stringify(await mode(access, identity(req))),
+      );
     res.json(current);
   });
 

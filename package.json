@@ -19,6 +19,7 @@
     "check": "npm run format:check && npm run lint && tsc --noEmit && npm test && npm run build",
     "db:migrate": "node --env-file-if-exists=.env dist/server/src/database/migrate.js",
     "test:db": "vitest run --config vitest.mysql.config.ts",
+    "owner:recover": "node --env-file-if-exists=.env dist/server/src/owner/recover.js",
     "owner:hash": "node dist/server/src/owner/hash.js"
   },
   "dependencies": {

@@ -1,0 +1,5 @@
+CREATE TABLE owner_limits (
+  channel VARCHAR(12) CHARACTER SET ascii PRIMARY KEY,
+  failures INT UNSIGNED NOT NULL,
+  retry_ms BIGINT UNSIGNED NOT NULL
+) ENGINE=InnoDB;

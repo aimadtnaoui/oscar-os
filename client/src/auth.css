@@ -1,0 +1,125 @@
+html[data-private-hidden] body,
+html[data-private-hidden] body * {
+  visibility: hidden !important;
+}
+.owner-security {
+  border-top: 1px solid var(--line);
+  padding-block: 24px;
+}
+.owner-security h2 {
+  margin: 0 0 10px;
+}
+.owner-security p,
+.auth-form p {
+  color: var(--muted);
+  font-size: 0.92rem;
+  margin: 6px 0 12px;
+}
+.owner-security [role="status"] {
+  color: var(--gold);
+  margin-block-start: 12px;
+}
+.auth-form fieldset {
+  display: grid;
+  gap: 14px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  margin: 0;
+}
+.owner-security form,
+.owner-device {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.auth-form label:not(.owner-trust) {
+  display: grid;
+  gap: 6px;
+  border: 0;
+  padding: 0;
+  justify-content: stretch;
+}
+.auth-form :is(input:not([type="checkbox"]), select) {
+  min-width: 0;
+  width: 100%;
+  height: 46px;
+  color: #eee;
+  background: #151616;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 0 12px;
+  color-scheme: dark;
+  font: inherit;
+}
+.auth-form input:focus-visible {
+  outline: 1px solid var(--gold);
+}
+.auth-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.auth-options button {
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 8px 13px;
+  min-height: 42px;
+}
+.auth-options button[aria-pressed="true"],
+.auth-options button:hover:enabled {
+  color: var(--gold);
+  border-color: currentColor;
+}
+.panel .owner-trust,
+.auth-form .owner-trust {
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  gap: 10px;
+  color: var(--muted);
+  margin-top: 14px;
+  padding: 0;
+  border: 0;
+  font-size: 0.9rem;
+}
+.owner-trust input {
+  flex-shrink: 0;
+  accent-color: var(--gold);
+  width: 18px;
+  height: 18px;
+}
+.panel .forgot,
+.notice-controls .owner-lock {
+  background: none;
+  border: 0;
+  color: var(--gold);
+  display: grid;
+  place-items: center;
+}
+.panel .forgot {
+  margin: 10px auto 0;
+  min-height: 40px;
+}
+.notice-controls .owner-lock {
+  width: 38px;
+  height: 42px;
+  padding: 0;
+}
+@media (max-width: 460px) {
+  .content > header:has(.owner-lock) > .brand span {
+    display: none;
+  }
+  .content .notice-controls:has(.owner-lock) {
+    gap: 0;
+  }
+}
+@media (max-width: 360px) {
+  .content .notice-controls:has(.owner-lock) :is(button, .mobile-settings) {
+    width: 34px;
+    min-width: 0;
+    padding-inline: 0;
+  }
+}
