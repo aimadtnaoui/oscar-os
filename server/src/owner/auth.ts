@@ -105,7 +105,7 @@ export async function mode(
   return access.database.withSession(async (_, c) => {
     const [a] = await rows(
       c,
-      "SELECT pin_hash IS NOT NULL AS enabled,lock_minutes FROM owner_auth WHERE id=1",
+      "SELECT lock_minutes FROM owner_auth WHERE id=1 AND pin_hash IS NOT NULL",
     );
     const [d] = id.key
       ? await rows(
@@ -115,7 +115,8 @@ export async function mode(
         )
       : [];
     return {
-      pin: !!a?.enabled,
+      // MySQL and MariaDB can encode a computed false value differently.
+      pin: !!a,
       ready: !!authPepper(),
       minutes: Number(a?.lock_minutes ?? 2),
       device: d?.public_id ?? "",

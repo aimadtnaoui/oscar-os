@@ -68,7 +68,10 @@ test("signs in the owner, persists settings on another device and preserves past
     try {
       await mobile.goto(access.origin + "/#settings");
       await expect(mobile.locator("nav")).toHaveCount(0);
-      await mobile.locator("#password").fill(password);
+      // The first login creates the owner row but must not enable PIN mode.
+      const legacy = mobile.getByLabel("كلمة المرور", { exact: true });
+      await expect(legacy).toBeEnabled();
+      await legacy.fill(password);
       await mobile.locator("button[type=submit]").click();
       await expect(mobile.getByLabel("عملة العرض")).toHaveValue("EUR");
       await expect(mobile.getByLabel("المنطقة الزمنية")).toHaveValue("UTC");
