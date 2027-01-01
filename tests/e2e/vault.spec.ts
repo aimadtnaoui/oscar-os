@@ -37,6 +37,7 @@ async function withVault(
   seed?:
     | "current"
     | ((database: Fixture["isolated"], root: string) => Promise<void>),
+  date?: Date,
 ) {
   test.setTimeout(120000);
   const isolated = await isolatedDatabase(
@@ -48,9 +49,12 @@ async function withVault(
       database: isolated.db,
       hash: await hashPassword(password),
       origin: "",
+      ...(date ? { clock: () => date } : {}),
     };
   const prev = process.env.STORAGE_ROOT;
   process.env.STORAGE_ROOT = root;
+  const priorAuth = process.env.AUTH_PEPPER;
+  process.env.AUTH_PEPPER = randomBytes(32).toString("hex");
   const prior = process.env.VAULT_PEPPER;
   process.env.VAULT_PEPPER = randomBytes(32).toString("hex");
   const server = createApp("dist/client", isolated.db.ready, access).listen(
@@ -73,6 +77,7 @@ async function withVault(
       seed === "current" ? plan : plan.slice(0, 11),
     );
     await page.clock.install();
+    if (date) await page.clock.setFixedTime(date);
     page.setDefaultTimeout(13000);
     if (typeof seed === "function") {
       await migrateAtStartup(isolated.db, plan.slice(0, 13));
@@ -92,16 +97,42 @@ async function withVault(
     await page.locator("nav a[href='#vault']").click();
     await work({ origin, api, password, root, isolated });
   } finally {
+    if (priorAuth === undefined) delete process.env.AUTH_PEPPER;
+    else process.env.AUTH_PEPPER = priorAuth;
     await closeBrowserServer(server);
     await isolated.close();
     await rm(root, { recursive: true, force: true });
   }
 }
+async function unlockMemories(page: Page, password: string) {
+  const pin = String(randomInt(1000, 10000));
+  const gate = page.locator(".memory-gate");
+  await gate.locator("[name=moments-current]").fill(password);
+  await gate.locator("[name=moments-pin]").fill(pin);
+  await gate.locator("[name=moments-confirm]").fill(pin);
+  await gate.getByText("حفظ رمز الذكريات", { exact: true }).click();
+  const headers = { "X-Oscar-Moments": "" };
+  async function open() {
+    await gate.getByText("فتح الذكريات", { exact: true }).waitFor();
+    await gate.locator("[name=moments-pin]").fill(pin);
+    const req = page.waitForRequest((r) =>
+      r.url().includes("/api/vault/moments?"),
+    );
+    await gate.getByText("فتح الذكريات", { exact: true }).click();
+    headers["X-Oscar-Moments"] = (await (
+      await req
+    ).headerValue("X-Oscar-Moments"))!;
+    await page.getByLabel("قصة الشهر").waitFor();
+  }
+  await open();
+  return { headers, open };
+}
 test("vault upgrade, private books, standalone collections and browser-only secrets", async ({
   page,
   request,
 }) => {
-  await withVault(page, async ({ api, root, origin, isolated }) => {
+  await withVault(page, async ({ api, root, origin, isolated, password }) => {
+    const mem = await unlockMemories(page, password);
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("response", (r) => {
@@ -142,7 +173,9 @@ test("vault upgrade, private books, standalone collections and browser-only secr
     await expect(page.locator(".v-layer img")).toBeVisible();
     await saved();
     const records: Stored[] = (
-      await (await page.request.get(api + "/moments")).json()
+      await (
+        await page.request.get(api + "/moments", { headers: mem.headers })
+      ).json()
     ).rows;
     expect(
       records.some(({ doc }) => doc.kind === "volume" && doc.year === 2041),
@@ -157,10 +190,10 @@ test("vault upgrade, private books, standalone collections and browser-only secr
     expect(await readFile(path)).toEqual(png);
     const file = api + "/files/" + id;
     expect((await request.get(file)).status()).toBe(401);
-    const original = await page.request.get(file);
+    const original = await page.request.get(file, { headers: mem.headers });
     expect(original.headers()["cache-control"]).toContain("no-store");
     expect(await original.body()).toEqual(png);
-    const headers = { origin, "X-Oscar": "1" };
+    const headers = { origin, "X-Oscar": "1", ...mem.headers };
     const data = { revision: 0, request: randomUUID(), doc: story };
     expect((await page.request.post(api, { data })).status()).toBe(403);
     expect((await page.request.post(api, { headers, data })).status()).toBe(
@@ -205,12 +238,9 @@ test("vault upgrade, private books, standalone collections and browser-only secr
     await page.getByLabel("خيارات الكتاب").click();
     await capture("moments", 1366);
     await capture("moments-mobile", 360);
-    await btn("لوحة رؤيتي").click();
-    await btn("صفحة جديدة").click();
-    await btn("نص").click();
-    await page.getByLabel("نص اللوحة").fill("رؤية");
-    await saved();
-    await capture("vision-mobile", 320);
+    await expect(page.locator(".v-tabs button")).toHaveCount(4);
+    await expect(btn("لوحة رؤيتي")).toHaveCount(0);
+    await expect(btn("مستقبلي")).toHaveCount(0);
     await btn("بنك أفكاري").click();
     await page.getByPlaceholder("فكرة جديدة…").fill("مشروع");
     await btn("إضافة").click();
@@ -219,12 +249,9 @@ test("vault upgrade, private books, standalone collections and browser-only secr
     await btn("المرشحات").click();
     await page.getByLabel("حسب الحالة").selectOption({ label: "المؤرشفة" });
     await expect(page.getByLabel("العنوان")).toHaveValue("مشروع");
-    await btn("مستقبلي").click();
-    await page.getByPlaceholder("أريد أن أجرّب…").fill("تجربة");
-    await btn("إضافة").click();
-    await btn("تحديد كمحقق").click();
-    await saved();
+    await btn("ذكرياتي").click();
     await page.reload();
+    await mem.open();
     await expect(btn("2041")).toBeVisible();
     await btn("2024").click();
     await page.locator(".v-months button").first().click();
@@ -287,7 +314,11 @@ test("vault upgrade, private books, standalone collections and browser-only secr
     expect(errors).toEqual([]);
     await unlink(path);
     await symlink(join(root, "vault-v1", story.photos[0]!.preview), path);
-    expect((await page.request.get(file)).ok()).toBe(false);
+    await btn("ذكرياتي").click();
+    await mem.open();
+    expect((await page.request.get(file, { headers: mem.headers })).ok()).toBe(
+      false,
+    );
     expect(await isolated.bootstrap()).toBe(0);
   });
 });
@@ -299,6 +330,7 @@ test("vault safeguards: damaged entries, old devices, sealed files and UTF-8 aut
   await withVault(page, async ({ origin, api, password, isolated }) => {
     const btn = (p: Page, name: string) =>
       p.getByRole("button", { name, exact: true });
+    const mem = await unlockMemories(page, password);
     const story = page.getByLabel("قصة الشهر");
     const saved = () =>
       expect(page.locator(".v-meta [role=status]")).toHaveText("تم الحفظ");
@@ -315,7 +347,11 @@ test("vault safeguards: damaged entries, old devices, sealed files and UTF-8 aut
     await expect(page.locator(".v-layer img")).toBeVisible();
     await saved();
     const data = async (): Promise<Stored> =>
-      (await (await page.request.get(api + "/moments")).json()).rows[0];
+      (
+        await (
+          await page.request.get(api + "/moments", { headers: mem.headers })
+        ).json()
+      ).rows[0];
     const { doc } = await data();
     if (doc.kind !== "story") throw Error();
     const room = storyLimit - recordBytes(doc);
@@ -334,7 +370,7 @@ test("vault safeguards: damaged entries, old devices, sealed files and UTF-8 aut
     );
     await expect(page.getByText(/لم تُحفظ قصة الشهر/)).toBeVisible();
     expect((await story.inputValue()) === extra).toBe(true);
-    const headers = { origin, "X-Oscar": "1" };
+    const headers = { origin, "X-Oscar": "1", ...mem.headers };
     expect(
       (
         await page.request.post(api, {
@@ -1209,7 +1245,8 @@ test("global search opens originals, keeps local terms offline and clears them o
 }) => {
   await withVault(
     page,
-    async ({ origin }) => {
+    async ({ origin, password }) => {
+      await unlockMemories(page, password);
       const endpoint = origin + "/api/search";
       const headers = { origin, "X-Oscar": "1" };
       const data = { query: "test" };
@@ -1234,7 +1271,6 @@ test("global search opens originals, keeps local terms offline and clears them o
       await expect(page.locator(".v-meta [role=status]")).toHaveText(
         "تم الحفظ",
       );
-      await button("بنك أفكاري").click();
       await page.keyboard.press("Control+k");
       const box = page.getByLabel("كلمة البحث");
       await expect(box).toBeFocused();
@@ -1310,7 +1346,8 @@ test("history: story, encrypted edits, attachments and lock isolation", async ({
 }) => {
   await withVault(
     page,
-    async () => {
+    async ({ password: sitePassword }) => {
+      await unlockMemories(page, sitePassword);
       const btn = (name: string) =>
         page.getByRole("button", { name, exact: true });
       const undo = btn("تراجع"),
@@ -1384,8 +1421,9 @@ test("MOMENTS adaptive album, lost acknowledgements, crops, bins and PDF referen
 }) => {
   await withVault(
     page,
-    async ({ api, origin }) => {
+    async ({ api, origin, password }) => {
       test.setTimeout(210000);
+      const mem = await unlockMemories(page, password);
       const errors: string[] = [];
       page.on("pageerror", (e) => errors.push(e.message));
       const btn = (name: string) =>
@@ -1395,8 +1433,9 @@ test("MOMENTS adaptive album, lost acknowledgements, crops, bins and PDF referen
       const input = gallery.locator('input[type="file"]');
       const month = page.locator(".v-months button");
       const url = api + "/albums/2024/1";
-      const row = async () => (await page.request.get(url)).json();
-      const headers = { origin, "X-Oscar": "1" };
+      const row = async () =>
+        (await page.request.get(url, { headers: mem.headers })).json();
+      const headers = { origin, "X-Oscar": "1", ...mem.headers };
       const search = async () =>
         (
           await page.request.post(origin + "/api/search", {
@@ -1448,9 +1487,13 @@ test("MOMENTS adaptive album, lost acknowledgements, crops, bins and PDF referen
       );
       await input.setInputFiles(files.slice(0, 3));
       await expect(tiles).toHaveCount(2);
-      expect((await page.request.get(api + "/files/" + lost)).status()).toBe(
-        404,
-      );
+      expect(
+        (
+          await page.request.get(api + "/files/" + lost, {
+            headers: mem.headers,
+          })
+        ).status(),
+      ).toBe(404);
       await btn("إعادة المحاولة").click();
       await expect(tiles).toHaveCount(3);
       await expect(gallery.locator("progress")).toBeHidden();
@@ -1461,7 +1504,11 @@ test("MOMENTS adaptive album, lost acknowledgements, crops, bins and PDF referen
       const initial = await row();
       expect(initial.doc.photos[2].id).toBe(lost);
       expect(
-        await (await page.request.get(api + "/files/" + lost)).body(),
+        await (
+          await page.request.get(api + "/files/" + lost, {
+            headers: mem.headers,
+          })
+        ).body(),
       ).toEqual(files[0]!.buffer);
       await tiles.first().click();
       await page.getByLabel("الوصف", { exact: true }).fill("الميناء");
@@ -1504,6 +1551,8 @@ test("MOMENTS adaptive album, lost acknowledgements, crops, bins and PDF referen
       await btn("2025").click();
       await expect(btn("ذكي")).toHaveAttribute("aria-pressed", "true");
       await page.reload();
+      await mem.open();
+      Object.assign(headers, mem.headers);
       await january();
       await expect(btn("يوميات")).toHaveAttribute("aria-pressed", "true");
       await btn("ذكي").click();
@@ -1542,9 +1591,13 @@ test("MOMENTS adaptive album, lost acknowledgements, crops, bins and PDF referen
       await btn("حذف نهائي").click();
       await btn("تأكيد الحذف النهائي").click();
       await expect(tiles).toHaveCount(1);
-      expect((await page.request.get(api + "/files/" + lost)).status()).toBe(
-        404,
-      );
+      expect(
+        (
+          await page.request.get(api + "/files/" + lost, {
+            headers: mem.headers,
+          })
+        ).status(),
+      ).toBe(404);
       await all();
       await btn("استرجاع").click();
       await expect(tiles).toHaveCount(0);
@@ -1564,7 +1617,11 @@ test("MOMENTS adaptive album, lost acknowledgements, crops, bins and PDF referen
         "تم الحفظ",
       );
       const book = async () =>
-        (await (await page.request.get(api + "/moments")).json()).rows[0].doc;
+        (
+          await (
+            await page.request.get(api + "/moments", { headers: mem.headers })
+          ).json()
+        ).rows[0].doc;
       const previous = await book();
       await tiles.last().click();
       await btn("نقل إلى السلة").click();
@@ -1578,10 +1635,14 @@ test("MOMENTS adaptive album, lost acknowledgements, crops, bins and PDF referen
       expect(await book()).toEqual(previous);
       expect(
         (
-          await page.request.get(api + "/files/" + previous.photos[0].id)
+          await page.request.get(api + "/files/" + previous.photos[0].id, {
+            headers: mem.headers,
+          })
         ).status(),
       ).toBe(200);
       await page.reload();
+      await mem.open();
+      Object.assign(headers, mem.headers);
       await january();
       await expect(tiles).toHaveCount(1);
       await page.context().setOffline(true);
@@ -1629,8 +1690,9 @@ test("MOMENTS responsive layouts and lazy delivery for 200 photos", async ({
 }) => {
   await withVault(
     page,
-    async ({ api }) => {
+    async ({ api, password }) => {
       test.setTimeout(630000);
+      const mem = await unlockMemories(page, password);
       const errors: string[] = [];
       page.on("pageerror", (e) => errors.push(e.message));
       const requests = new Set<string>();
@@ -1718,6 +1780,7 @@ test("MOMENTS responsive layouts and lazy delivery for 200 photos", async ({
       const data = await (
         await page.request.get(
           api + "/albums/2024/" + (samples && preview ? 2 : 1),
+          { headers: mem.headers },
         )
       ).json();
       expect(
@@ -1759,5 +1822,386 @@ test("MOMENTS responsive layouts and lazy delivery for 200 photos", async ({
       expect(errors).toEqual([]);
     },
     "current",
+  );
+});
+
+async function preview(page: Page, name: string) {
+  for (const width of [375, 1366]) {
+    await page.setViewportSize({ width, height: 940 });
+    await page.evaluate(() => document.fonts.ready);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(width);
+    if (process.env.OSCAR_PREVIEWS)
+      await page.screenshot({
+        path: join(process.env.OSCAR_PREVIEWS, name + "-" + width + ".png"),
+        animations: "disabled",
+      });
+  }
+}
+
+test("private space: four tabs, direct vault, retry, manual timeline, search and undo without annual writes", async ({
+  page,
+}) => {
+  const bundle = /\/assets\/Vault-.*\.js/;
+  await page.route(bundle, (r) => r.abort());
+  await withVault(
+    page,
+    async ({ origin, isolated }) => {
+      const button = (name: string) =>
+        page.getByRole("button", { name, exact: true });
+      const errors: string[] = [];
+      page.on("pageerror", (e) => errors.push(e.name));
+      await expect(button("إعادة المحاولة")).toBeVisible();
+      await page.unroute(bundle);
+      await button("إعادة المحاولة").click();
+      await expect(page.locator(".v-tabs button")).toHaveCount(4);
+      await expect(
+        page.locator(".memory-gate [name=moments-current]"),
+      ).toHaveAttribute("type", "password");
+      await preview(page, "setup");
+      await page.route("**/api/vault/security/keys", (r) => r.abort(), {
+        times: 1,
+      });
+      await button("خزنتي الخاصة").click();
+      await button("إعادة المحاولة").click();
+      await expect(page.locator(".v-lock")).toBeVisible();
+      await preview(page, "vault");
+      await button("بنك أفكاري").click();
+      await page.getByPlaceholder("فكرة جديدة…").waitFor();
+      await button("خزنتي الخاصة").click();
+      await expect(page.locator(".v-lock")).toBeVisible();
+      await page.goto(origin + "/#settings");
+      await page.locator(".memory-settings").waitFor();
+      await page.goto(origin + "/#vault/security");
+      await expect(page.locator(".v-lock")).toBeVisible();
+      const goal = randomUUID();
+      await isolated.db.withSession(async (_, c) => {
+        await c.execute(
+          "INSERT INTO annual_changes(year_number,request_key,payload_hash) VALUES(2027,?,?)",
+          [randomUUID(), "a".repeat(64)],
+        );
+        await c.execute(
+          "INSERT INTO annual_entries(change_id,entity_key,entry_type,details,removed) VALUES(LAST_INSERT_ID(),?,'goal',?,0)",
+          [
+            goal,
+            JSON.stringify({
+              mode: "steps",
+              area: "business",
+              name: "تطوير مشروعي",
+            }),
+          ],
+        );
+      });
+      await button("إنجازاتي").click();
+      await page.setViewportSize({ width: 375, height: 940 });
+      await page.locator(".ac-years").getByText("2027").click();
+      const add = async (
+        title: string,
+        day: string,
+        cat: string,
+        description: string,
+        important = false,
+      ) => {
+        await button("تسجيل إنجاز").click();
+        await page.getByLabel("عنوان الإنجاز").fill(title);
+        await page.getByLabel("تاريخ الإنجاز").fill(day);
+        await page
+          .getByRole("combobox", { name: "التصنيف", exact: true })
+          .selectOption(cat);
+        await page.getByLabel("الوصف (اختياري)").fill(description);
+        if (important) await button("إنجاز مهم").click();
+        await button("حفظ الإنجاز").click();
+        await expect(page.getByRole("heading", { name: title })).toBeVisible();
+      };
+      const first = "الحصول على بطاقة بنكية";
+      await add(first, "2027-01-01", "مالي", "أول خطوة لتنظيم معاملاتي.", true);
+      await add("إتمام أول سباق", "2027-03-03", "صحي", "قطعت خمسة كيلومترات.");
+      await add(
+        "إطلاق مشروعي الأول",
+        "2027-03-18",
+        "مهني",
+        "من فكرة على الورق إلى أول عميل.",
+        true,
+      );
+      await button("تعديل إطلاق مشروعي الأول").click();
+      await page
+        .getByRole("combobox", { name: "الهدف السنوي", exact: true })
+        .selectOption(goal);
+      await button("حفظ الإنجاز").click();
+      await expect(page.locator(".ac-card").first()).toContainText(
+        "تطوير مشروعي",
+      );
+      await expect(page.locator(".ac-month")).toHaveCount(2);
+      await expect(page.locator(".ac-head b").first()).toHaveText("3");
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await preview(page, "achievements");
+      await button("تعديل " + first).click();
+      await page.getByLabel("عنوان الإنجاز").fill("بطاقتي البنكية");
+      const png = await page.locator(".ac-form").screenshot();
+      await page.locator(".ac-form input[type=file]").setInputFiles({
+        name: "test.png",
+        mimeType: "image/png",
+        buffer: png,
+      });
+      await expect(page.locator(".ac-preview img")).toBeVisible();
+      await button("حفظ الإنجاز").click();
+      await expect(page.locator(".ac-photos img")).toHaveJSProperty(
+        "complete",
+        true,
+      );
+      await page.reload();
+      await page.locator(".ac-years").getByText("2027").click();
+      await expect(page.locator(".ac-photos img")).toBeVisible();
+      const search = async () =>
+        (
+          await page.request.post(origin + "/api/search", {
+            headers: { origin, "X-Oscar": "1" },
+            data: { query: "بطاقتي", section: "achievements", year: 2027 },
+          })
+        ).json();
+      expect(await search()).toHaveLength(1);
+      await button("حذف بطاقتي البنكية").click();
+      await button("تأكيد الحذف").click();
+      await expect(page.locator(".ac-card")).toHaveCount(2);
+      expect(await search()).toEqual([]);
+      await button("تراجع").click();
+      await expect(page.locator(".ac-card")).toHaveCount(3);
+      await button("إعادة التنفيذ").click();
+      await expect(page.locator(".ac-card")).toHaveCount(2);
+      await page.locator(".ac-years").getByText("2030").click();
+      await expect(button("تسجيل إنجاز")).toBeDisabled();
+      expect(
+        await isolated.db.withSession(
+          async (_, c) => (await c.query("SELECT id FROM annual_changes"))[0],
+        ),
+      ).toHaveLength(1);
+      expect(errors).toEqual([]);
+    },
+    "current",
+    new Date("2027-04-15T10:00:00Z"),
+  );
+});
+
+test("MOMENTS server lease protects records, media, albums and search; change, recovery, throttle and sign-out", async ({
+  page,
+  request,
+}) => {
+  await withVault(
+    page,
+    async ({ api, origin, password, isolated }) => {
+      test.setTimeout(210000);
+      const headers = { origin, "X-Oscar": "1" };
+      const gate = api + "/moments-lock";
+      const post = (data: unknown) =>
+        page.request.post(gate, { headers, data });
+      const code = () => String(randomInt(1000, 10000));
+      const codes = new Set<string>();
+      while (codes.size < 5) codes.add(code());
+      const [owner, first, next, recovered, wrong] = [...codes] as [
+        string,
+        string,
+        string,
+        string,
+        string,
+      ];
+      expect(
+        (
+          await request.post(gate, {
+            headers,
+            data: { action: "open", pin: wrong },
+          })
+        ).status(),
+      ).toBe(401);
+      expect((await page.request.get(api + "/moments")).status()).toBe(403);
+      const setup = await page.request.post(origin + "/api/auth", {
+        headers,
+        data: {
+          action: "setup",
+          current: password,
+          pin: owner,
+          words: [randomUUID()],
+          answer: "04/2004",
+        },
+      });
+      expect(setup.status()).toBe(200);
+      await page.reload();
+      const setPIN = async (
+        current: string,
+        value: string,
+        settings = false,
+      ) => {
+        const form = page.locator(
+          settings ? ".memory-settings" : ".memory-gate",
+        );
+        await form.locator("[name=moments-current]").fill(current);
+        await form.locator("[name=moments-pin]").fill(value);
+        await form.locator("[name=moments-confirm]").fill(value);
+        await form.getByText("حفظ رمز الذكريات", { exact: true }).click();
+        await expect(form.getByRole("status")).toContainText("تم حفظ");
+      };
+      await setPIN(owner, first);
+      const button = (name: string) =>
+        page.getByRole("button", { name, exact: true });
+      const open = async (pin: string) => {
+        const gate = page.locator(".memory-gate");
+        await gate.getByText("فتح الذكريات", { exact: true }).waitFor();
+        await gate.locator("[name=moments-pin]").fill(pin);
+        const pending = page.waitForRequest((r) =>
+          r.url().includes("/api/vault/moments?"),
+        );
+        await button("فتح الذكريات").click();
+        const value = (await (await pending).headerValue("X-Oscar-Moments"))!;
+        await page.getByLabel("قصة الشهر").waitFor();
+        return { ...headers, "X-Oscar-Moments": value };
+      };
+      const grant = await open(first);
+      const text = "سجل محمي";
+      await page.getByLabel("قصة الشهر").fill(text);
+      const png = await page.locator(".v-books").screenshot();
+      await page.locator(".ma-pdf summary").click();
+      await page.locator(".v-collage input[type=file]").setInputFiles({
+        name: "memory.png",
+        mimeType: "image/png",
+        buffer: png,
+      });
+      await page.locator(".v-layer img").waitFor();
+      await expect(page.locator(".v-meta [role=status]")).toHaveText(
+        "تم الحفظ",
+      );
+      const read = async () =>
+        (await page.request.get(api + "/moments", { headers: grant })).json();
+      const { doc, revision } = (await read()).rows[0];
+      const pic = doc.photos[0];
+      await button("بنك أفكاري").click();
+      await expect
+        .poll(async () =>
+          (
+            await page.request.get(api + "/moments", { headers: grant })
+          ).status(),
+        )
+        .toBe(403);
+      for (const path of [
+        "/moments",
+        "/albums",
+        "/albums/2027/1",
+        ...[pic.id, pic.thumb, pic.preview].map((id) => "/files/" + id),
+      ]) {
+        expect((await page.request.get(api + path)).status()).toBe(403);
+      }
+      expect(
+        (
+          await page.request.post(api, {
+            headers,
+            data: { request: randomUUID(), doc, revision },
+          })
+        ).status(),
+      ).toBe(403);
+      const forged = {
+        kind: "achievement",
+        id: randomUUID(),
+        day: "2027-01-01",
+        title: "خاص",
+        category: "شخصي",
+        description: "",
+        important: false,
+        pictures: [pic],
+      };
+      expect(
+        (
+          await page.request.post(api, {
+            headers,
+            data: { request: randomUUID(), doc: forged, revision: 0 },
+          })
+        ).status(),
+      ).toBe(403);
+      expect(
+        await (
+          await page.request.post(origin + "/api/search", {
+            headers,
+            data: { query: text },
+          })
+        ).json(),
+      ).toEqual([]);
+      await button("ذكرياتي").click();
+      await expect(button("فتح الذكريات")).toBeVisible();
+      await preview(page, "locked");
+      const attempt = (pin: string) => post({ action: "open", pin });
+      for (let i = 0; i < 4; i++)
+        expect((await attempt(wrong)).status()).toBe(403);
+      const blocked = await post({
+        action: "change",
+        current: wrong,
+        pin: next,
+        confirm: next,
+      });
+      expect(blocked.status()).toBe(429);
+      expect(blocked.headers()["retry-after"]).toBe("300");
+      const until = () =>
+        isolated.db.withSession(
+          async (_, c) =>
+            (await c.query("SELECT retry_ms FROM moments_lock"))[0],
+        );
+      const deadline = await until();
+      expect((await attempt(first)).status()).toBe(429);
+      expect(await until()).toEqual(deadline);
+      await isolated.db.withSession(async (_, c) => {
+        await c.execute("UPDATE moments_lock SET retry_ms=0");
+      });
+      const session = async (pin: string) => ({
+        ...headers,
+        "X-Oscar-Moments": (await (await attempt(pin)).json()).grant,
+      });
+      const before = await session(first);
+      await page.goto(origin + "/#settings");
+      await setPIN(first, next, true);
+      expect(
+        (
+          await page.request.get(api + "/moments", { headers: before })
+        ).status(),
+      ).toBe(403);
+      expect((await attempt(first)).status()).toBe(403);
+      const second = await session(next);
+      await page.goto(origin + "/#vault/moments");
+      await button("نسيت رمز الدخول؟").click();
+      expect(
+        (
+          await post({
+            action: "reset",
+            current: wrong,
+            pin: recovered,
+            confirm: recovered,
+          })
+        ).status(),
+      ).toBe(403);
+      await setPIN(owner, recovered);
+      expect(
+        (
+          await page.request.get(api + "/moments", { headers: second })
+        ).status(),
+      ).toBe(403);
+      expect((await attempt(next)).status()).toBe(403);
+      const restored = await open(recovered);
+      await expect(page.getByLabel("قصة الشهر")).toHaveValue(text);
+      expect(
+        await (
+          await page.request.get(api + "/files/" + pic.id, {
+            headers: restored,
+          })
+        ).body(),
+      ).toEqual(png);
+      expect(
+        (
+          await page.request.post(origin + "/api/logout", { headers, data: {} })
+        ).status(),
+      ).toBe(204);
+      expect(
+        (
+          await page.request.get(api + "/moments", { headers: restored })
+        ).status(),
+      ).toBe(401);
+    },
+    "current",
+    new Date("2027-04-15T10:00Z"),
   );
 });

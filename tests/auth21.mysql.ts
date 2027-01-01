@@ -30,7 +30,7 @@ it("guards owner setup, leases, trust, independent recovery, revocation, lockout
     if (!addr || typeof addr === "string") throw Error();
     const files = await readMigrations("database/migrations");
     await migrateAtStartup(db, files.slice(0, 25));
-    expect(await migrateAtStartup(db, files)).toBe(3);
+    expect(await migrateAtStartup(db, files)).toBe(files.length - 25);
     expect(await migrateAtStartup(db, files)).toBe(0);
     const browser = () => {
       const jar = new Map<string, string>();

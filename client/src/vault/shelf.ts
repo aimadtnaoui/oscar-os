@@ -1,3 +1,4 @@
+import { memoryHeaders, memory } from "./lease";
 import { general, Blocked, conflict, type Step } from "../history/engine";
 import { section } from "../../../shared/vault";
 import {
@@ -31,10 +32,18 @@ const messages: Record<number, string> = {
 export const fileURL = (id: string) =>
   "/api/vault/files/" + encodeURIComponent(id);
 export async function api(path: string, init?: RequestInit) {
+  const grant = memory();
+  const headers = new Headers(init?.headers);
+  if (!path.startsWith("/security"))
+    for (const [k, v] of Object.entries(memoryHeaders())) headers.set(k, v);
   const response = await fetch("/api/vault" + path, {
     cache: "no-store",
     ...init,
+    headers,
   });
+  if (grant && grant !== memory()) throw new Problem("تم قفل الذكريات.");
+  if (grant && response.status === 403 && !path.startsWith("/security"))
+    window.dispatchEvent(new Event("moments-denied"));
   if (!response.ok) {
     if (response.status === 412) window.dispatchEvent(new Event("vault-stale"));
     if (response.status === 401)
@@ -94,14 +103,18 @@ const tooLarge =
 const observers = new Set<
   (key: string, doc: Doc, row: Stored | undefined) => void
 >();
-function documentStep(before: Stored | undefined, after: Stored): Step {
+function documentStep(
+  before: Stored | undefined,
+  after: Stored,
+  removed = false,
+): Step {
   const key = recordKey(after.doc);
   return {
     scope: "vault:" + key,
     before: before?.revision ?? 0,
     after: after.revision,
     async run(redo, revision, request) {
-      const target = redo ? after : before;
+      const target = redo ? (removed ? undefined : after) : before;
       const doc = target?.doc ?? after.doc;
       try {
         const res = await api("", {
@@ -190,6 +203,40 @@ export class Shelf {
   latest<T extends Doc>(doc: T): T {
     return (this.rows.get(recordKey(doc))?.doc as T) ?? doc;
   }
+  async achievement(
+    doc: Of<"achievement">,
+    revision: number,
+    remove: boolean,
+    request: string,
+  ) {
+    const key = recordKey(doc),
+      before = this.committed.get(key);
+    if ((before?.revision ?? 0) !== revision) throw new Problem(conflict);
+    const finish = general.begin();
+    try {
+      const response = await api("", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Oscar": "1" },
+        body: JSON.stringify({
+          doc,
+          revision,
+          request,
+          ...(remove ? { withdraw: true } : {}),
+        }),
+      });
+      const row = await response.json();
+      finish(
+        documentStep(
+          before,
+          remove ? { ...before!, revision: row.revision } : row,
+          remove,
+        ),
+      );
+      observers.forEach((fn) => fn(key, doc, remove ? undefined : row));
+    } finally {
+      finish();
+    }
+  }
   async meter() {
     try {
       this.usage = await (await api("/usage")).json();
@@ -253,7 +300,9 @@ export class Shelf {
     if (!documentSchema.safeParse(doc).success)
       throw new Problem("راجع طول النص والروابط وعدد المرفقات قبل الحفظ.");
     const body = JSON.stringify({ doc, request, revision });
-    const finish = general.begin();
+    const finish = (
+      section(doc) === "moments" ? memory()!.timeline : general
+    ).begin();
     try {
       const response = await api("", {
         method: "POST",

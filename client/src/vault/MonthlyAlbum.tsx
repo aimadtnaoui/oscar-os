@@ -1,3 +1,4 @@
+import { PrivateImage, PrivateDownload } from "./PrivateMedia";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowDownToLine,
@@ -27,7 +28,7 @@ import {
 } from "../../../shared/album";
 import type { Of } from "../../../shared/vault";
 import { useTarget } from "../search/navigation";
-import { fileURL, message, type Shelf } from "./shelf";
+import { message, type Shelf } from "./shelf";
 import { imageTypes, Modal } from "./media";
 import {
   includeBook,
@@ -400,12 +401,12 @@ function Gallery({ s, story, row }: Props & { row: AlbumRow }) {
                 else edit(p.id);
               }}
             >
-              <img
+              <PrivateImage
                 loading="lazy"
                 decoding="async"
                 draggable={false}
                 alt={p.name}
-                src={fileURL(box.width > 390 ? p.preview : p.thumb)}
+                file={box.width > 390 ? p.preview : p.thumb}
                 style={style(p.crops?.[display])}
                 onLoad={(e) => {
                   e.currentTarget.hidden = false;
@@ -546,14 +547,14 @@ function Editor({
           <Eye />
           {full ? "رجوع" : "عرض الأصل"}
         </button>
-        <a href={fileURL(p.id)} download={p.name}>
+        <PrivateDownload file={p.id} name={p.name}>
           <ArrowDownToLine />
           تحميل
-        </a>
+        </PrivateDownload>
       </div>
       {full ? (
         <div className="v-original">
-          <img src={fileURL(p.id)} alt={p.name} />
+          <PrivateImage file={p.id} alt={p.name} />
         </div>
       ) : (
         <div className="ma-editor">
@@ -564,7 +565,7 @@ function Editor({
               width: "min(100%, " + aspect * 46 + "dvh)",
             }}
           >
-            <img style={style(crop)} src={fileURL(p.preview)} alt={p.name} />
+            <PrivateImage style={style(crop)} file={p.preview} alt={p.name} />
           </div>
           <fieldset disabled={busy}>
             {!bin && !p.hidden && (

@@ -1,3 +1,4 @@
+import { memoryHeaders } from "./lease";
 import { useState, useRef, useEffect } from "react";
 import {
   getDocument,
@@ -18,6 +19,7 @@ export default function Reader({ file }: { file: Attachment }) {
   useEffect(() => {
     const job = getDocument({
       url: fileURL(file.id),
+      httpHeaders: memoryHeaders(),
       useWasm: false,
       enableXfa: false,
     });

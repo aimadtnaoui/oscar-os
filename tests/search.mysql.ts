@@ -98,7 +98,24 @@ it("uses current originals across years and excludes removed, cancelled and encr
       await c.execute(
         "UPDATE vault_records SET created_at='2027-01-01 01:02:03.123456' WHERE section_name='moments'",
       );
-      const pages = await search(c, { query: "صفحات", section: "moments" });
+      const achievement = randomUUID();
+      await record("achievements", "achievement-" + achievement, {
+        id: achievement,
+        kind: "achievement",
+        day: "2027-01-01",
+        title: "مراجعة الإنجازات",
+        pictures: [],
+      });
+      expect(await search(c, { query: "صفحات", section: "moments" })).toEqual(
+        [],
+      );
+      const pages = await search(
+        c,
+        { query: "صفحات", section: "moments" },
+        undefined,
+        undefined,
+        true,
+      );
       expect(pages).toHaveLength(18);
       expect(new Set(pages.map((h) => h.id)).size).toBe(18);
       await c.execute(
@@ -122,12 +139,14 @@ it("uses current originals across years and excludes removed, cancelled and encr
         [],
       );
       expect((await search(c, { query })).map((h) => h.section).sort()).toEqual(
-        Object.keys(sections).sort(),
+        Object.keys(sections)
+          .filter((s) => s !== "moments")
+          .sort(),
       );
       expect(await search(c, { query: "excluded" })).toEqual([]);
       expect(
         (await search(c, { query, year: 2028 })).map((h) => h.section).sort(),
-      ).toEqual(["goals", "habits", "vision"]);
+      ).toEqual(["goals", "habits"]);
       expect(
         (await search(c, { query, section: "habits", year: 2027 }))[0]?.title,
       ).toBe("مُراجعة");
@@ -146,7 +165,7 @@ it("uses current originals across years and excludes removed, cancelled and encr
       await c.execute("UPDATE personal_reminders SET active=0 WHERE active=1");
       expect(await search(c, { query: "مصححة" })).toEqual([]);
       expect((await search(c, { query })).map((h) => h.section).sort()).toEqual(
-        ["debts", "future", "goals", "ideas", "moments", "monthly", "vision"],
+        ["achievements", "debts", "goals", "ideas", "monthly"],
       );
     });
   } finally {

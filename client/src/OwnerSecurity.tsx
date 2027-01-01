@@ -22,11 +22,13 @@ export function Secret({
   label,
   name,
   numeric = false,
+  prefix = "",
   disabled = false,
 }: {
   label: string;
   name: "password" | "current" | "pin" | "confirm" | "words" | "word";
   numeric?: boolean;
+  prefix?: string;
   disabled?: boolean;
 }) {
   const id = useId();
@@ -51,7 +53,7 @@ export function Secret({
         ref={input}
         id={target}
         type={visible ? "text" : "password"}
-        name={name}
+        name={prefix + name}
         dir="auto"
         required
         disabled={disabled}

@@ -3,6 +3,7 @@ import { milestones } from "../monthly/awards.js";
 import { monthlyInput } from "../../../shared/monthly.js";
 import { monthly } from "../monthly/store.js";
 import { expireStaged, cleanRemoved } from "../vault/attachments.js";
+import { hasMoments } from "../vault/moments.js";
 import { searchInput } from "../../../shared/search.js";
 import { search } from "../search/registry.js";
 import type { RowDataPacket } from "mysql2/promise";
@@ -269,6 +270,7 @@ export function ownerRoutes(access?: OwnerAccess) {
           parsed.data,
           () => res.destroyed,
           localDay(access.clock?.() ?? new Date()),
+          await hasMoments(c, req, key),
         );
       }),
     );

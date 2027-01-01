@@ -2,20 +2,20 @@ html[data-private-hidden] body,
 html[data-private-hidden] body * {
   visibility: hidden !important;
 }
-.owner-security {
+:is(.owner-security, .memory-settings) {
   border-top: 1px solid var(--line);
   padding-block: 24px;
 }
-.owner-security h2 {
+:is(.owner-security, .memory-settings) h2 {
   margin: 0 0 10px;
 }
-.owner-security p,
+:is(.owner-security, .memory-settings) p,
 .auth-form p {
   color: var(--muted);
   font-size: 0.92rem;
   margin: 6px 0 12px;
 }
-.owner-security [role="status"] {
+:is(.owner-security, .memory-settings) [role="status"] {
   color: var(--gold);
   margin-block-start: 12px;
 }
@@ -27,7 +27,7 @@ html[data-private-hidden] body * {
   min-width: 0;
   margin: 0;
 }
-.owner-security form,
+:is(.owner-security, .memory-settings) form,
 .owner-device {
   margin-top: 14px;
   padding-top: 14px;
