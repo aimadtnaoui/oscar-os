@@ -123,3 +123,32 @@ html[data-private-hidden] body * {
     padding-inline: 0;
   }
 }
+.owner-secret {
+  min-width: 0;
+}
+.owner-secret-field {
+  display: flex;
+  align-items: center;
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #151616;
+}
+.owner-secret-field:focus-within {
+  border-color: var(--gold);
+}
+.auth-form .owner-secret-field input:not([type="checkbox"]) {
+  height: var(--tap);
+  border: none;
+  background: transparent;
+  outline: none;
+}
+.owner-secret-field .eye {
+  width: var(--tap);
+  height: var(--tap);
+  flex: none;
+  color: var(--gold);
+}
+.owner-secret-field .eye:focus-visible {
+  outline-offset: -4px;
+}

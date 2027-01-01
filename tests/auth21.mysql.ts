@@ -8,7 +8,7 @@ import {
   migrateAtStartup,
   readMigrations,
 } from "../server/src/database/migrations";
-import { waitMinutes } from "../server/src/owner/auth";
+import { digest, waitMinutes } from "../server/src/owner/auth";
 import type { Device } from "../shared/auth";
 it("guards owner setup, leases, trust, independent recovery, revocation, lockouts and PIN rollover", async () => {
   const isolated = await isolatedDatabase(engines.at(-1)!.image);
@@ -80,12 +80,17 @@ it("guards owner setup, leases, trust, independent recovery, revocation, lockout
       trust: true,
     };
     expect((await a.send(setup)).status).toBe(503);
-    vi.stubEnv("AUTH_PEPPER", randomBytes(32).toString("hex"));
+    const pepper = randomBytes(32).toString("hex");
+    vi.stubEnv("AUTH_PEPPER", pepper);
     expect((await a.send(setup, "auth", "https://invalid.test")).status).toBe(
       403,
     );
     expect((await untrusted.send(setup)).status).toBe(401);
     expect((await a.send({ ...setup, pin: "421" })).status).toBe(400);
+    expect((await a.send({ ...setup, words: ["  "] })).status).toBe(400);
+    expect(
+      (await a.send({ ...setup, words: Array(9).fill("test") })).status,
+    ).toBe(400);
     const old = browser();
     for (const pair of a.jar) old.jar.set(...pair);
     const configured = await a.send(setup);
@@ -171,6 +176,15 @@ it("guards owner setup, leases, trust, independent recovery, revocation, lockout
     expect(
       (await a.send({ action: "question", answer: setup.answer })).status,
     ).toBe(429);
+    // Reproduce the unversioned record saved by the original OSCAR-21.
+    const legacyHash = await hashPassword(
+      digest(pepper, "oscar-owner-v1:word:syntheticpassphrase"),
+    );
+    await db.withSession((_, c) =>
+      c.execute("UPDATE owner_auth SET word_hashes=? WHERE id=1", [
+        JSON.stringify([legacyHash]),
+      ]),
+    );
     expect(
       (await b.send({ action: "word", word: "SYNTHETIC-passphrase" })).status,
     ).toBe(204);
@@ -200,6 +214,27 @@ it("guards owner setup, leases, trust, independent recovery, revocation, lockout
     expect(
       (await a.send({ action: "pin", current: "0799", pin: "0009" })).status,
     ).toBe(200);
+    expect((await login("0009")).status).toBe(200);
+    const update = {
+      action: "words",
+      current: "0009",
+      words: [" QxTst ", "qxtst", "تجربة", "x y"],
+    };
+    expect((await a.send({ ...update, current: "0008" })).status).toBe(401);
+    expect((await a.send(update)).status).toBe(200);
+    const recover = (word: string) => b.send({ action: "word", word });
+    expect((await recover("SYNTHETIC-passphrase")).status).toBe(401);
+    expect((await recover("qXtSt")).status).toBe(204);
+    expect((await recover(" تجربة ")).status).toBe(204);
+    expect((await recover("x y")).status).toBe(204);
+    expect((await recover("xy")).status).toBe(401);
+    expect((await untrusted.send({ action: "word", word: "x-y" })).status).toBe(
+      401,
+    );
+    const wordBlock = await recover("x");
+    expect(wordBlock.status).toBe(429);
+    expect(wordBlock.headers.get("retry-after")).toBe("1800");
+    expect((await recover("تجربة")).status).toBe(429);
     expect((await login("0009")).status).toBe(200);
     expect(
       [4, 5, 7, 8, 9, 10, 14, 15, 16, 100].map((n) => waitMinutes("pin", n)),

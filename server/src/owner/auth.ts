@@ -5,6 +5,7 @@ import { hashPassword, verifyPassword } from "./password.js";
 import { rows, write, type Connection } from "../notifications/db.js";
 import {
   pin,
+  normalizeWord,
   type AuthAction,
   type Device,
   type AuthMode,
@@ -234,7 +235,22 @@ export async function authenticate(
       async function encodeWords(words: string[]) {
         const hashes = [];
         for (const value of words) hashes.push(await encode("word", value));
-        return JSON.stringify(hashes);
+        return JSON.stringify({ version: 2, hashes });
+      }
+      function verifyWord(value: string, record: string) {
+        const stored = JSON.parse(record);
+        // Existing arrays used a different normalizer. Keep their exact
+        // matching rules until the owner explicitly replaces the variants.
+        if (Array.isArray(stored)) {
+          const legacy = value
+            .normalize("NFKC")
+            .toLowerCase()
+            .replace(/[\s\p{Pd}_]+/gu, "");
+          return verify("word", legacy, stored);
+        }
+        if (stored?.version !== 2 || !Array.isArray(stored.hashes))
+          throw Error();
+        return verify("word", normalizeWord(value), stored.hashes);
       }
       async function verify(kind: Channel, value: string, hashes: string[]) {
         const [state] = await rows(
@@ -368,7 +384,7 @@ export async function authenticate(
         if (cmd.action === "question" && !trusted) return failure();
         const err =
           cmd.action === "word"
-            ? await verify("word", cmd.word, JSON.parse(a.word_hashes))
+            ? await verifyWord(cmd.word, a.word_hashes)
             : await verify("question", cmd.answer, [a.answer_hash]);
         if (err) return err;
         const ticket = random();
