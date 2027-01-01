@@ -33,6 +33,7 @@ export function createApi(ready: ReadinessCheck, access?: OwnerAccess) {
     res.set("Cache-Control", "no-store");
     next();
   });
+  api.use("/vault/albums", express.json({ limit: "2mb", inflate: false }));
   api.use("/vault", express.json({ limit: storyLimit + 1024, inflate: false }));
   api.use("/notifications", express.json({ limit: "512kb", inflate: false }));
   api.use(

@@ -1,3 +1,5 @@
+import { albumChange, period } from "../../../shared/album.js";
+import { albumIndex, readAlbum, saveAlbum, sweepAlbum } from "./albums.js";
 import {
   authorize,
   attempt,
@@ -33,7 +35,7 @@ async function used(c: PoolConnection) {
     (
       await query(
         c,
-        "SELECT COALESCE(SUM(byte_count),0) AS total FROM vault_files f LEFT JOIN vault_sealed_links l ON f.file_id=l.file_id WHERE l.phase IS NULL OR l.phase<>'purged'",
+        "SELECT COALESCE(SUM(byte_count),0) AS total FROM vault_files f LEFT JOIN vault_sealed_links l ON f.file_id=l.file_id WHERE f.media<>'album_removed' AND (l.phase IS NULL OR l.phase<>'purged')",
       )
     )[0]!.total,
   );
@@ -238,12 +240,34 @@ export function vaultRoutes(
   api.get("/usage", async (_, res) =>
     res.json(await usage(root, await read(used))),
   );
+  let nextSweep = 0;
+  api.get("/albums", async (_, res) => {
+    res.json(await read(albumIndex));
+    if (Date.now() >= nextSweep) {
+      nextSweep = Date.now() + 3600000;
+      void sweepAlbum(read, root, true);
+    }
+  });
+  api.get("/albums/:year/:month", async (req, res) => {
+    const { year, month } = period.parse({
+      year: Number(req.params.year),
+      month: Number(req.params.month),
+    });
+    res.json(await read((c) => readAlbum(c, year, month)));
+  });
+  api.post("/albums", async (req, res) => {
+    requireVault(req.is("application/json"), 415);
+    const change = albumChange.parse(req.body);
+    const row = await commit(token(req)!, (c) => saveAlbum(c, change));
+    if (change.purge) row.cleanupPending = await sweepAlbum(read, root, false);
+    res.json(row);
+  });
   api.get("/files/:id", async (req, res) => {
     const id = uuid.parse(req.params.id);
     const [file] = await read((c) =>
       query(
         c,
-        "SELECT f.* FROM vault_files f LEFT JOIN vault_sealed_links l ON f.file_id=l.file_id WHERE f.file_id=? AND f.media<>'uploading' AND NOT EXISTS (SELECT 1 FROM vault_attachment_holds h WHERE h.file_id=f.file_id AND h.expires_at IS NOT NULL) AND (l.phase IS NULL OR l.phase IN ('staged','linked'))",
+        "SELECT f.* FROM vault_files f LEFT JOIN vault_sealed_links l ON f.file_id=l.file_id WHERE f.file_id=? AND f.media NOT IN ('uploading','album_pending','album_removed') AND LEFT(f.media,6)<>'stage_' AND NOT EXISTS (SELECT 1 FROM vault_attachment_holds h WHERE h.file_id=f.file_id AND h.expires_at IS NOT NULL) AND (l.phase IS NULL OR l.phase IN ('staged','linked'))",
         [id],
       ),
     );
@@ -260,6 +284,33 @@ export function vaultRoutes(
       req.params.media === "sealed"
         ? uuid.parse(req.get("X-Oscar-Item"))
         : null;
+    const staged = req.get("X-Oscar-Album") === "1";
+    if (staged) {
+      const id = uuid.parse(req.params.id);
+      const media = req.params.media;
+      requireVault(
+        ["jpeg", "png", "gif", "webp", "thumb", "preview"].includes(media),
+        422,
+      );
+      const [existing] = await read((c) =>
+        query(
+          c,
+          "SELECT media,digest,byte_count FROM vault_files WHERE file_id=?",
+          [id],
+        ),
+      );
+      if (existing) {
+        requireVault(
+          existing.media === "stage_" + media &&
+            existing.digest === req.get("X-Oscar-Digest") &&
+            existing.byte_count === Number(req.get("Content-Length")),
+          409,
+        );
+        req.resume();
+        res.json({ id });
+        return;
+      }
+    }
     requireVault(!uploading, 429);
     uploading = true;
     let reserved: string | undefined;
@@ -309,7 +360,13 @@ export function vaultRoutes(
         requireVault((await used(c)) + data.bytes <= capacity, 507);
         await c.execute(
           "INSERT INTO vault_files(file_id,relative_path,media,byte_count,digest) VALUES(?,?,?,?,?)",
-          [data.id, data.path, data.media, data.bytes, data.digest],
+          [
+            data.id,
+            data.path,
+            staged ? "stage_" + data.media : data.media,
+            data.bytes,
+            data.digest,
+          ],
         );
       });
       res

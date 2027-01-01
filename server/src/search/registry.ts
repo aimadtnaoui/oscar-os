@@ -1,3 +1,4 @@
+import type { Album } from "../../../shared/album.js";
 import { mad } from "../../../shared/dirham.js";
 import { localDay } from "../../../shared/discipline.js";
 import {
@@ -232,6 +233,23 @@ function library(section: Library): Adapter {
         );
         if (tags[0]) labels = decode<Of<"tags">>(tags[0].payload).labels;
       }
+      if (section === "moments")
+        await scan(
+          ctx,
+          "SELECT record_key search_id,payload FROM vault_records WHERE section_name='album' AND record_key LIKE ? AND record_key>?",
+          [year ? "album-" + year + "-%" : "%"],
+          (r) => {
+            const album = decode<Album>(r.payload);
+            for (const p of album.photos)
+              if (!p.trash && !p.hidden)
+                ctx.add(
+                  { section, id: r.search_id + "/" + p.id, year: album.year },
+                  { title: p.name, text: p.caption ?? "" },
+                );
+          },
+          undefined,
+          8,
+        );
       // Bind a registry constant, never the user-supplied section. No files,
       // encrypted partitions, keys, or deleted partitions are read.
       await scan(

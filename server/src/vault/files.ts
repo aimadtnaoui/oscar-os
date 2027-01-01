@@ -218,6 +218,21 @@ export async function removeSealed(
       row.relative_path === "vault-v1/" + id,
     503,
   );
+  return removePrivate(root, row, id);
+}
+export function removeAlbumFile(root: string | undefined, row: RowDataPacket) {
+  const id = uuid.parse(row.file_id);
+  requireVault(
+    row.media === "album_pending" && row.relative_path === "vault-v1/" + id,
+    503,
+  );
+  return removePrivate(root, row, id);
+}
+async function removePrivate(
+  root: string | undefined,
+  row: RowDataPacket,
+  id: string,
+) {
   const dir = await directory(root, false);
   const path = join(dir, id);
   try {

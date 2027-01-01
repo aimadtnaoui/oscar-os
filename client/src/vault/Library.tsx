@@ -1,3 +1,5 @@
+import { MonthlyAlbum } from "./MonthlyAlbum";
+import { useAlbums } from "./albumStore";
 import { useTarget } from "../search/navigation";
 import { useEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
@@ -56,6 +58,7 @@ function Prose({ text }: { text: string }) {
   );
 }
 function Writer({ s, doc }: { s: Shelf; doc: Of<"story"> }) {
+  const [pdf, expand] = useState(false);
   const [read, toggle] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const bytes = recordBytes(doc);
@@ -126,7 +129,14 @@ function Writer({ s, doc }: { s: Shelf; doc: Of<"story"> }) {
           </small>
         )
       )}
-      <Collage s={s} doc={doc} />
+      <MonthlyAlbum s={s} story={doc} />
+      <details
+        className="ma-pdf"
+        onToggle={(e) => expand(e.currentTarget.open)}
+      >
+        <summary>كولاج PDF</summary>
+        {pdf && <Collage s={s} doc={doc} />}
+      </details>
     </>
   );
 }
@@ -333,12 +343,15 @@ export function Library({
   const current = +today.slice(0, 4),
     now = +today.slice(5, 7);
   const moments = library === "moments";
+  const albumKeys = useAlbums(moments);
   const hit = useTarget();
   const initial = hit?.section === library ? hit : undefined;
   const [year, setYear] = useState(initial?.year ?? current),
     [month, setMonth] = useState(
       () =>
-        s.list("story").find((d) => recordKey(d) === initial?.id)?.month ?? now,
+        Number(initial?.id.match(/^album-\d+-(\d+)/)?.[1]) ||
+        (s.list("story").find((d) => recordKey(d) === initial?.id)?.month ??
+          now),
     ),
     [query, search] = useState("");
   const books = useRef<HTMLDivElement>(null),
@@ -365,6 +378,7 @@ export function Library({
   const stories = s.list("story");
   const years = libraryYears(today, [
     year,
+    ...(moments ? albumKeys.map((k) => Number(k.split("-")[1])) : []),
     ...volumes.map((v) => v.year),
     ...(moments ? stories : s.list("page")).map((d) => d.year),
   ]);
@@ -493,12 +507,13 @@ export function Library({
                 >
                   <small>{String(i + 1).padStart(2, "0")}</small>
                   {m}
-                  {stories.some(
-                    (d) =>
-                      d.year === year &&
-                      d.month === i + 1 &&
-                      (d.story || d.photos.length),
-                  ) && <i />}
+                  {(albumKeys.includes("album-" + year + "-" + (i + 1)) ||
+                    stories.some(
+                      (d) =>
+                        d.year === year &&
+                        d.month === i + 1 &&
+                        (d.story || d.photos.length),
+                    )) && <i />}
                 </button>
               ))}
             </div>
