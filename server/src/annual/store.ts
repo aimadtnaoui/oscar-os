@@ -1,3 +1,4 @@
+import { forecasts } from "./forecast.js";
 import { issued, receipt } from "../history.js";
 import { createHash } from "node:crypto";
 import { and, eq, gt } from "drizzle-orm";
@@ -105,8 +106,12 @@ export async function journal(
     group.push(row);
     groups.set(row.year_number, group);
   }
-  const state = decode(groups.get(year) ?? []);
+  const state = projectYear(groups, year);
   state.revision = rows.findLast((row) => row.year_number <= year)?.id ?? 0;
+  return { state, groups };
+}
+function projectYear(groups: Map<number, RowDataPacket[]>, year: number) {
+  const state = decode(groups.get(year) ?? []);
   if (year > firstYear) {
     let entries = decode(groups.get(firstYear) ?? []).entries;
     for (let y = firstYear + 1; y <= year; y++) {
@@ -116,7 +121,35 @@ export async function journal(
     }
     state.entries = entries;
   }
-  return { state, groups };
+  return state;
+}
+function activeEntries(state: State) {
+  return state.entries.filter((e) => e.carriedFrom || !state.removed.has(e.id));
+}
+// Replay the immutable journal as it was known at Moroccan month close.
+// Filtering event days alone would let later corrections rewrite the comparison.
+export function entriesAtClose(
+  groups: Map<number, RowDataPacket[]>,
+  year: number,
+  close: string,
+) {
+  const snapshot = new Map<number, RowDataPacket[]>();
+  for (const [y, rows] of groups) {
+    if (y > year) continue;
+    snapshot.set(
+      y,
+      rows.filter((row) => {
+        const stamp: string = row.stamp;
+        const utcDay = stamp.slice(0, 10);
+        if (utcDay !== close) return utcDay < close;
+        return (
+          localDay(new Date(stamp.slice(0, 19).replace(" ", "T") + "Z")) <=
+          close
+        );
+      }),
+    );
+  }
+  return activeEntries(projectYear(snapshot, year));
 }
 function edits(
   state: State,
@@ -477,16 +510,17 @@ export function annual(access: OwnerAccess, key: string, input: RequestBody) {
         );
         return decode(records, input.history).history;
       }
-      const books = await journal(c, year, "request" in input);
-      let { state } = books;
+      let books = await journal(c, year, "request" in input);
       let change;
       if ("request" in input) {
         const result = await write(c, books, input, today, key);
         if (result === "stale") return "stale";
         change = result;
 
-        state = (await journal(c, year, false)).state;
+        books = await journal(c, year, false);
       }
+      const { state } = books;
+      const entries = activeEntries(state);
       return {
         year,
         today,
@@ -494,8 +528,9 @@ export function annual(access: OwnerAccess, key: string, input: RequestBody) {
         pins: state.pins?.filter((id) => !state.removed.has(id)),
         catalog: await catalog(c),
         refreshMs: untilTomorrow(now),
-        entries: state.entries.filter(
-          (e) => e.carriedFrom || !state.removed.has(e.id),
+        entries,
+        forecasts: forecasts(year, today, entries, (close) =>
+          entriesAtClose(books.groups, year, close),
         ),
         initialized: state.initialized,
         revision: state.revision,

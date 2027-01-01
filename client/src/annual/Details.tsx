@@ -1,3 +1,4 @@
+import { GoalForecast } from "./Forecast";
 import { Levels } from "../monthly/Levels";
 import { achievements, linked } from "../../../shared/annual/milestones";
 import { AnnualChart } from "./AnnualChart";
@@ -569,6 +570,7 @@ export function Details({
           تسجيل
         </button>
       </div>
+      <GoalForecast forecast={book.forecasts?.find((f) => f.id === goal.id)} />
       <AnnualChart key={goal.id} goal={goal} score={score} context={context} />
       {((mode === "income" && goal.amount === "10000000") ||
         (mode === "members" && goal.count === 100000)) &&
