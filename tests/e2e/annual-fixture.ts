@@ -13,6 +13,7 @@ export const test = base.extend<{
     capture: (name: string, width: number, height: number) => Promise<void>;
     origin: string;
     ownerPassword: string;
+    stampJournal: (utc: string) => Promise<void>;
     notifyAt: (now: Date) => Promise<void>;
   };
 }>({
@@ -73,6 +74,12 @@ export const test = base.extend<{
         capture,
         origin: access.origin,
         ownerPassword: password,
+        // The isolated database clock is independent of the app and browser clocks.
+        stampJournal: async (utc) => {
+          await isolated.db.withSession(async (_, c) => {
+            await c.execute("UPDATE annual_changes SET recorded_at = ?", [utc]);
+          });
+        },
         notifyAt: async (now) => {
           await tick(
             { ...access, clock: () => now },

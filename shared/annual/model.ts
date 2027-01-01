@@ -253,7 +253,15 @@ export type Change =
   | { pins: string[] }
   | { order: string[] }
   | { initial: Entry[] };
+const forecast = z.object({
+  id,
+  status: z.enum(["projected", "unavailable", "funded", "reached"]),
+  date: date.optional(),
+  change: z.number().optional(),
+});
+export type Forecast = z.infer<typeof forecast>;
 export const bookSchema = z.object({
+  forecasts: z.array(forecast).max(4).optional(),
   year,
   today: date,
   revision: z.int().nonnegative(),

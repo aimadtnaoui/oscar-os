@@ -833,3 +833,40 @@ html:has(.a-drawer[open]) {
   color: var(--muted);
   padding-bottom: 8px;
 }
+
+.a-forecast {
+  display: grid;
+  gap: 5px;
+  margin-block: 18px 10px;
+  padding-block: 15px;
+  border-block: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.91rem;
+  line-height: 1.5;
+}
+.a-forecast time,
+.a-forecast strong {
+  color: var(--gold);
+  font-weight: 500;
+}
+.a-forecast time {
+  font-size: clamp(1.38rem, 5vw, 1.65rem);
+  font-variant-numeric: tabular-nums;
+}
+.a-forecast-trend {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  font-size: 0.86rem;
+}
+.a-forecast-trend bdi {
+  font-weight: 600;
+  color: #b5b5b5;
+}
+.a-forecast-trend [data-trend="closer"] {
+  color: #80d5a4;
+}
+.a-forecast-trend [data-trend="later"] {
+  color: #f2928a;
+}
