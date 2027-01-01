@@ -87,23 +87,21 @@ function Opened({
 }) {
   const [controller] = useState(() => new AbortController());
   const stack = usePrivateTimeline(controller.signal, grant);
-  useLayoutEffect(
-    () => activate(grant, stack, () => enter("")),
-    [grant, stack, enter],
-  );
-  return <Content group="moments" />;
+  const [shelf] = useState(() => new Shelf());
+  useLayoutEffect(() => {
+    const release = activate(grant, stack, () => enter(""));
+    return () => {
+      void shelf.flush();
+      release();
+    };
+  }, [grant, stack, enter, shelf]);
+  return <Content group="moments" shelf={shelf} />;
 }
-function Content({ group }: { group: Group }) {
-  const [s] = useState(() => new Shelf());
+function Content({ group, shelf }: { group: Group; shelf?: Shelf }) {
+  const [s] = useState(() => shelf ?? new Shelf());
   const target = useTarget();
   useSyncExternalStore(s.subscribe, s.snapshot);
   useHold(s.dirty || !!s.activity || !!s.loading.size, memory()?.timeline);
-  useLayoutEffect(
-    () => () => {
-      void s.flush();
-    },
-    [s],
-  );
   useEffect(() => s.observe(), [s]);
   useEffect(() => {
     void s.load(group);
@@ -143,8 +141,9 @@ function Content({ group }: { group: Group }) {
       document.removeEventListener("visibilitychange", flush);
       document.removeEventListener("click", leave, true);
       window.removeEventListener("beforeunload", warn);
+      if (!shelf) void s.flush();
     };
-  }, [s]);
+  }, [s, shelf]);
   const { usage } = s;
   return (
     <>

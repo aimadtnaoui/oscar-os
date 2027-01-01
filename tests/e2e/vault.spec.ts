@@ -107,14 +107,14 @@ async function withVault(
 async function unlockMemories(page: Page, password: string) {
   const pin = String(randomInt(1000, 10000));
   const gate = page.locator(".memory-gate");
-  await gate.locator("[name=current]").fill(password);
-  await gate.locator("[name=pin]").fill(pin);
-  await gate.locator("[name=confirm]").fill(pin);
+  await gate.locator("[name=moments-current]").fill(password);
+  await gate.locator("[name=moments-pin]").fill(pin);
+  await gate.locator("[name=moments-confirm]").fill(pin);
   await gate.getByText("حفظ رمز الذكريات", { exact: true }).click();
   const headers = { "X-Oscar-Moments": "" };
   async function open() {
     await gate.getByText("فتح الذكريات", { exact: true }).waitFor();
-    await gate.locator("[name=pin]").fill(pin);
+    await gate.locator("[name=moments-pin]").fill(pin);
     const req = page.waitForRequest((r) =>
       r.url().includes("/api/vault/moments?"),
     );
@@ -1692,7 +1692,7 @@ test("MOMENTS responsive layouts and lazy delivery for 200 photos", async ({
     page,
     async ({ api, password }) => {
       test.setTimeout(630000);
-      await unlockMemories(page, password);
+      const mem = await unlockMemories(page, password);
       const errors: string[] = [];
       page.on("pageerror", (e) => errors.push(e.message));
       const requests = new Set<string>();
@@ -1780,6 +1780,7 @@ test("MOMENTS responsive layouts and lazy delivery for 200 photos", async ({
       const data = await (
         await page.request.get(
           api + "/albums/2024/" + (samples && preview ? 2 : 1),
+          { headers: mem.headers },
         )
       ).json();
       expect(
@@ -1855,10 +1856,9 @@ test("private space: four tabs, direct vault, retry, manual timeline, search and
       await page.unroute(bundle);
       await button("إعادة المحاولة").click();
       await expect(page.locator(".v-tabs button")).toHaveCount(4);
-      await expect(page.locator(".memory-gate [name=current]")).toHaveAttribute(
-        "type",
-        "password",
-      );
+      await expect(
+        page.locator(".memory-gate [name=moments-current]"),
+      ).toHaveAttribute("type", "password");
       await preview(page, "setup");
       await page.route("**/api/vault/security/keys", (r) => r.abort(), {
         times: 1,
@@ -2034,9 +2034,9 @@ test("MOMENTS server lease protects records, media, albums and search; change, r
         const form = page.locator(
           settings ? ".memory-settings" : ".memory-gate",
         );
-        await form.locator("[name=current]").fill(current);
-        await form.locator("[name=pin]").fill(value);
-        await form.locator("[name=confirm]").fill(value);
+        await form.locator("[name=moments-current]").fill(current);
+        await form.locator("[name=moments-pin]").fill(value);
+        await form.locator("[name=moments-confirm]").fill(value);
         await form.getByText("حفظ رمز الذكريات", { exact: true }).click();
         await expect(form.getByRole("status")).toContainText("تم حفظ");
       };
@@ -2046,7 +2046,7 @@ test("MOMENTS server lease protects records, media, albums and search; change, r
       const open = async (pin: string) => {
         const gate = page.locator(".memory-gate");
         await gate.getByText("فتح الذكريات", { exact: true }).waitFor();
-        await gate.locator("[name=pin]").fill(pin);
+        await gate.locator("[name=moments-pin]").fill(pin);
         const pending = page.waitForRequest((r) =>
           r.url().includes("/api/vault/moments?"),
         );

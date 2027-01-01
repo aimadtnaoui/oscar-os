@@ -56,7 +56,12 @@ export function MemoryGate({
     e.preventDefault();
     if (!mode || busy) return;
     const form = e.currentTarget;
-    const data = Object.fromEntries(new FormData(form));
+    const data = Object.fromEntries(
+      Array.from(new FormData(form), ([key, value]) => [
+        key.replace(/^moments-/, ""),
+        value,
+      ]),
+    );
     done(false);
     fail("");
     if (mode !== "open" && data.pin !== data.confirm)
@@ -99,9 +104,7 @@ export function MemoryGate({
     }
   }
   return (
-    <section
-      className={enter ? "memory-gate" : "owner-security memory-settings"}
-    >
+    <section className={enter ? "memory-gate" : "memory-settings"}>
       {enter ? (
         <BookLock className="memory-mark" size={34} />
       ) : (
@@ -123,21 +126,33 @@ export function MemoryGate({
           <fieldset disabled={busy}>
             {owner && (
               <Secret
+                prefix="moments-"
                 name="current"
                 numeric={ownerPin}
                 label={ownerPin ? "رمز الدخول الرئيسي" : "كلمة مرور الموقع"}
               />
             )}
             {mode === "change" && (
-              <Secret name="current" numeric label="رمز الذكريات الحالي" />
+              <Secret
+                prefix="moments-"
+                name="current"
+                numeric
+                label="رمز الذكريات الحالي"
+              />
             )}
             <Secret
+              prefix="moments-"
               name="pin"
               numeric
               label={mode === "open" ? "رمز الذكريات" : "رمز الذكريات الجديد"}
             />
             {mode !== "open" && (
-              <Secret name="confirm" numeric label="تأكيد رمز الذكريات" />
+              <Secret
+                prefix="moments-"
+                name="confirm"
+                numeric
+                label="تأكيد رمز الذكريات"
+              />
             )}
             {mode === "setup" && (
               <p>اختر رمزًا مستقلًا من أربعة أرقام لحماية ذكرياتك.</p>

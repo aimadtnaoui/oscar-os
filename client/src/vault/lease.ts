@@ -22,12 +22,18 @@ export function postGate(body: unknown, grant?: string) {
 }
 export function revoke(grant: string) {
   if (active?.grant === grant) {
-    active.timeline.clear();
+    const { timeline } = active;
+    // The next tab can start fetching in the very same React commit.
     active = undefined;
+    timeline.clear();
     window.dispatchEvent(new Event("moments-locked"));
   }
-  void postGate({ action: "lock" }, grant).catch(() => {
-    /* The short lease also expires server-side. */
+  // Defer only the remote revocation for a synchronous StrictMode remount.
+  queueMicrotask(() => {
+    if (active?.grant !== grant)
+      void postGate({ action: "lock" }, grant).catch(() => {
+        /* The short lease also expires server-side. */
+      });
   });
 }
 export function activate(grant: string, timeline: Timeline, lock: () => void) {
@@ -61,9 +67,6 @@ export function activate(grant: string, timeline: Timeline, lock: () => void) {
     window.removeEventListener("focus", check);
     channel?.close();
     window.removeEventListener("pagehide", hide);
-    // Let the child flush its pending story and allow StrictMode to remount.
-    queueMicrotask(() => {
-      if (active === session || active?.grant !== grant) revoke(grant);
-    });
+    if (active === session) revoke(grant);
   };
 }
