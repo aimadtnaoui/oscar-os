@@ -12,6 +12,7 @@ export const test = base.extend<{
   annual: {
     capture: (name: string, width: number, height: number) => Promise<void>;
     origin: string;
+    ownerPassword: string;
     notifyAt: (now: Date) => Promise<void>;
   };
 }>({
@@ -71,6 +72,7 @@ export const test = base.extend<{
       await use({
         capture,
         origin: access.origin,
+        ownerPassword: password,
         notifyAt: async (now) => {
           await tick(
             { ...access, clock: () => now },

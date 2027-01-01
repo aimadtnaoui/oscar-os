@@ -177,4 +177,19 @@ test("goal photos load in bounded batches with one retry and an accessible fallb
   await expect(page.locator(".a-row")).toHaveCount(0);
   await fold.click();
   await expect(page.locator(".a-row")).toHaveCount(6);
+  // Unfolding remounts the private images. Wait for the second batch and
+  // retry before Playwright disposes the request context used by route.fetch.
+  await expect(page.locator(".a-index svg[aria-label^='تعذر']")).toHaveCount(1);
+  await expect
+    .poll(() =>
+      page
+        .locator(".a-index img")
+        .evaluateAll(
+          (imgs) =>
+            imgs.filter((img) => (img as HTMLImageElement).naturalWidth > 0)
+              .length,
+        ),
+    )
+    .toBe(5);
+  await page.unrouteAll({ behavior: "wait" });
 });

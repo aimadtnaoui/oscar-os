@@ -1,3 +1,5 @@
+import { LockKeyhole } from "lucide-react";
+import { OwnerSecurity } from "./OwnerSecurity";
 import "./monthly/monthly.css";
 import { Arrows, useTimeline } from "./history/controls";
 import { general } from "./history/engine";
@@ -199,6 +201,7 @@ function Preferences({ data, access }: Props) {
         <YearPicker access={access} data={data} />
       </div>
       <InstallApp />
+      <OwnerSecurity access={access} />
       <NotificationSettings />
       {storage && (
         <section className="storage">
@@ -374,6 +377,16 @@ export function Shell(props: Props) {
             </h1>
             <div className="notice-controls">
               <Arrows stack={stack} disabled={access.busy} done={changed} />
+              {access.mode.pin && (
+                <button
+                  className="owner-lock"
+                  aria-label="قفل التطبيق"
+                  title="قفل التطبيق"
+                  onClick={access.lock}
+                >
+                  <LockKeyhole size={19} />
+                </button>
+              )}
               <SearchButton />
               <Center key={updates.inbox} />
               <a

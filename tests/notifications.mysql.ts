@@ -23,7 +23,7 @@ it("12.3.4 upgrades 0016 and deduplicates deferred notices, overlapping runs and
   );
   const { db } = isolated;
   try {
-    const plan = (await readMigrations("database/migrations")).slice(0, 23);
+    const plan = (await readMigrations("database/migrations")).slice(0, 28);
     await migrateAtStartup(db, plan.slice(0, 16));
     const exec = (q: string, args: (string | number)[] = []) =>
       db.withSession((_, c) => write(c, q, args));
@@ -36,7 +36,7 @@ it("12.3.4 upgrades 0016 and deduplicates deferred notices, overlapping runs and
     await exec(
       "INSERT INTO habit_versions(habit_id,effective_on,name,weekdays) VALUES(1,'2027-02-15','رياضة',127)",
     );
-    expect(await migrateAtStartup(db, plan)).toBe(7);
+    expect(await migrateAtStartup(db, plan)).toBe(12);
     expect(await schemaReadiness(db, plan)()).toBe(true);
     expect(
       await read("SELECT active_year,hour_cycle FROM owner_settings"),
