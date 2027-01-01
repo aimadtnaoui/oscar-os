@@ -1,5 +1,5 @@
 import type { Art, Layer } from "../../../shared/vault";
-import { fileURL } from "./shelf";
+import { mediaBlob } from "./PrivateMedia";
 import { jpeg } from "./media";
 
 export const fonts = {
@@ -63,8 +63,12 @@ export async function renderArt(art: Art) {
         ctx.fillText(layer.text, x, y);
       } else {
         const original = new Image();
-        original.src = fileURL(layer.id);
-        await original.decode();
+        original.src = URL.createObjectURL(await mediaBlob(layer.id));
+        try {
+          await original.decode();
+        } finally {
+          URL.revokeObjectURL(original.src);
+        }
         const w = layer.w * 1200,
           h = layer.h * 800;
         const ratio =

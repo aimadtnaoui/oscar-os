@@ -1,4 +1,5 @@
 import { LockKeyhole } from "lucide-react";
+import { MemoryGate } from "./vault/MemoryGate";
 import { OwnerSecurity } from "./OwnerSecurity";
 import "./monthly/monthly.css";
 import { Arrows, useTimeline } from "./history/controls";
@@ -37,7 +38,49 @@ import type { Workspace } from "../../shared/workspace";
 const Monthly = lazy(() => import("./monthly/Monthly"));
 const Celebration = lazy(() => import("./monthly/celebration"));
 const Evolution = lazy(() => import("./evolution/Evolution"));
-const Vault = lazy(() => import("./vault/Vault"));
+// Keep failures loading the private-space bundle local to this view.
+// A rejected React.lazy promise otherwise persists for the lifetime of the app.
+function PrivateSpace({ ownerPin }: { ownerPin: boolean }) {
+  const [entry, loaded] = useState<typeof import("./vault/Vault") | null>();
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    let current = true;
+    void import("./vault/Vault").then(
+      (module) => {
+        if (current) loaded(module);
+      },
+      () => {
+        if (current) loaded(null);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [attempt]);
+  if (entry === null)
+    return (
+      <div role="alert">
+        تعذّر تحميل مساحتي الخاصة. راجع الاتصال.{" "}
+        <button
+          type="button"
+          onClick={() => {
+            loaded(undefined);
+            retry((n) => n + 1);
+          }}
+        >
+          إعادة المحاولة
+        </button>
+      </div>
+    );
+  if (!entry)
+    return (
+      <div role="status" className="space-loading">
+        جارٍ تحميل مساحتي الخاصة…
+      </div>
+    );
+  const Vault = entry.default;
+  return <Vault ownerPin={ownerPin} />;
+}
 const pages = [
   ["dashboard", "لوحة القيادة", "الرئيسية", LayoutDashboard],
   ["discipline", "الانضباط اليومي", "الانضباط", ListChecks],
@@ -202,6 +245,7 @@ function Preferences({ data, access }: Props) {
       </div>
       <InstallApp />
       <OwnerSecurity access={access} />
+      <MemoryGate ownerPin={access.mode.pin} />
       <NotificationSettings />
       {storage && (
         <section className="storage">
@@ -321,7 +365,10 @@ export function Shell(props: Props) {
     }
     if (location.hash !== "#" + route) history.pushState(null, "", "#" + route);
     setPage(currentPage());
-    arrive((v) => ({ target, serial: v.serial + 1 }));
+    arrive((v) => ({
+      target,
+      serial: target.section === "moments" ? v.serial : v.serial + 1,
+    }));
     window.scrollTo(0, 0);
   }
   useEffect(() => {
@@ -484,9 +531,7 @@ export function Shell(props: Props) {
                 />
               </Suspense>
             ) : id === "vault" ? (
-              <Suspense fallback="جارٍ التحميل…">
-                <Vault />
-              </Suspense>
+              <PrivateSpace ownerPin={access.mode.pin} />
             ) : (
               <Preferences {...props} />
             )}

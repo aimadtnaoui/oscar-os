@@ -11,6 +11,7 @@ export const maxFile = 50_000_000;
 export const sections = z.enum([
   "moments",
   "security",
+  "achievements",
   "vision",
   "ideas",
   "future",
@@ -75,6 +76,13 @@ const cipher = z
   .regex(/^[A-Za-z0-9+/]+={0,2}$/)
   .max(62000)
   .min(40);
+export const achievementCategories = [
+  "مالي",
+  "شخصي",
+  "مهني",
+  "صحي",
+  "أخرى",
+] as const;
 export const documentSchema = z
   .discriminatedUnion("kind", [
     z.strictObject({
@@ -112,6 +120,19 @@ export const documentSchema = z
       archived: z.boolean(),
       pictures: z.array(picture).max(80),
       files: z.array(attachment).max(80),
+    }),
+    z.strictObject({
+      kind: z.literal("achievement"),
+      id: uuid,
+      title: z.string().trim().min(1).max(150),
+      day: z.iso
+        .date()
+        .refine((day) => day >= "2027-01-01" && day <= "2030-12-31"),
+      category: z.enum(achievementCategories),
+      important: z.boolean(),
+      description: z.string().max(6000),
+      pictures: z.array(picture).max(20),
+      goal: uuid.optional(),
     }),
     z.strictObject({
       kind: z.literal("wish"),
@@ -171,6 +192,8 @@ export function section(d: Doc): Section {
       return d.collection;
     case "idea":
       return "ideas";
+    case "achievement":
+      return "achievements";
     case "wish":
       return "future";
     default:

@@ -8,9 +8,9 @@ const routes = {
   debts: "finance",
   habits: "discipline",
   moments: "vault",
-  vision: "vault",
+  achievements: "vault",
   ideas: "vault",
-  future: "vault",
+
   reminders: "settings",
 } as const satisfies Record<Section, string>;
 export function destination(section: Section) {

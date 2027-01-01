@@ -1,7 +1,8 @@
+import { PrivateImage } from "./PrivateMedia";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { ArrowDownToLine, ArrowUp, Trash2, Type } from "lucide-react";
 import type { Layer, Of } from "../../../shared/vault";
-import { fileURL, Problem, type Shelf } from "./shelf";
+import { Problem, type Shelf } from "./shelf";
 import { picture, Picker, imageTypes, Photo, download } from "./media";
 import { clamp, fonts, layout, renderArt } from "./art";
 
@@ -197,12 +198,12 @@ export function Collage({ s, doc }: { s: Shelf; doc: CanvasDoc }) {
             >
               {l.type === "photo" ? (
                 <>
-                  <img
+                  <PrivateImage
                     draggable={false}
                     loading="lazy"
                     decoding="async"
                     alt="صورة على اللوحة"
-                    src={fileURL(photos.find((p) => p.id === l.id)!.preview)}
+                    file={photos.find((p) => p.id === l.id)!.preview}
                     style={{
                       objectPosition: pct(l.panX) + " " + pct(l.panY),
                       transformOrigin: pct(l.panX) + " " + pct(l.panY),

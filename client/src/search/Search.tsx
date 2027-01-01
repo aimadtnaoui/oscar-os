@@ -173,6 +173,14 @@ function General({ close }: { close: () => void }) {
     filter: Filter;
     hits: Hit[] | null;
   }>();
+  useEffect(() => {
+    const clear = () => {
+      receive(undefined);
+      update({ query: "", section: "", year: "" });
+    };
+    window.addEventListener("moments-locked", clear);
+    return () => window.removeEventListener("moments-locked", clear);
+  }, []);
   const { query, section, year } = filter;
   const pending = !!fold(query) && (!year || Number(year) > 0);
   useEffect(() => {
@@ -204,7 +212,7 @@ function General({ close }: { close: () => void }) {
     };
   }, [filter, pending]);
   const hits = response?.filter === filter ? response.hits : undefined;
-  const timeless = section === "ideas" || section === "future";
+  const timeless = section === "ideas";
   return (
     <>
       <Input
@@ -221,7 +229,7 @@ function General({ close }: { close: () => void }) {
             update({
               query,
               section,
-              year: ["ideas", "future"].includes(section) ? "" : year,
+              year: section === "ideas" ? "" : year,
             });
           }}
         >

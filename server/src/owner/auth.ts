@@ -229,7 +229,7 @@ export async function authenticate(
       }
       if ((active || cmd.action === "setup") && !pepper) return failure(503);
       const protect = (kind: Channel, value: string) =>
-        digest(pepper!, "oscar-owner-v1:" + kind + ":" + value);
+        ownerProof(pepper!, kind, value);
       const encode = (kind: Channel, value: string) =>
         hashPassword(protect(kind, value));
       async function encodeWords(words: string[]) {
@@ -252,30 +252,8 @@ export async function authenticate(
           throw Error();
         return verify("word", normalizeWord(value), stored.hashes);
       }
-      async function verify(kind: Channel, value: string, hashes: string[]) {
-        const [state] = await rows(
-          c,
-          "SELECT failures,retry_ms FROM owner_limits WHERE channel=? FOR UPDATE",
-          [kind],
-        );
-        const left = Number(state?.retry_ms ?? 0) - Date.now();
-        if (left > 0) return locked(Math.ceil(left / 1000));
-        let valid = false;
-        for (const hash of hashes)
-          if (await verifyPassword(protect(kind, value), hash)) valid = true;
-        if (valid) {
-          await write(c, "DELETE FROM owner_limits WHERE channel=?", [kind]);
-          return;
-        }
-        const n = Math.min(15, Number(state?.failures ?? 0) + 1);
-        const wait = waitMinutes(kind, n);
-        await write(
-          c,
-          "INSERT INTO owner_limits(channel,failures,retry_ms) VALUES(?,?,?) ON DUPLICATE KEY UPDATE failures=?,retry_ms=?",
-          [kind, n, Date.now() + wait * minute, n, Date.now() + wait * minute],
-        );
-        return wait ? locked(wait * 60) : failure();
-      }
+      const verify = (kind: Channel, value: string, hashes: string[]) =>
+        verifyOwner(c, pepper!, kind, value, hashes);
       async function check(value: string) {
         if (active)
           return pin.safeParse(value).success
@@ -474,4 +452,39 @@ export async function authenticate(
       return signIn(!!trusted, true, Number(a.lock_minutes));
     }),
   );
+}
+
+function ownerProof(pepper: string, kind: Channel, value: string) {
+  return digest(pepper, "oscar-owner-v1:" + kind + ":" + value);
+}
+export async function verifyOwner(
+  c: Connection,
+  pepper: string,
+  kind: Channel,
+  value: string,
+  hashes: string[],
+) {
+  const [state] = await rows(
+    c,
+    "SELECT failures,retry_ms FROM owner_limits WHERE channel=? FOR UPDATE",
+    [kind],
+  );
+  const left = Number(state?.retry_ms ?? 0) - Date.now();
+  if (left > 0) return locked(Math.ceil(left / 1000));
+  let valid = false;
+  for (const hash of hashes)
+    if (await verifyPassword(ownerProof(pepper, kind, value), hash))
+      valid = true;
+  if (valid) {
+    await write(c, "DELETE FROM owner_limits WHERE channel=?", [kind]);
+    return;
+  }
+  const n = Math.min(15, Number(state?.failures ?? 0) + 1);
+  const wait = waitMinutes(kind, n);
+  await write(
+    c,
+    "INSERT INTO owner_limits(channel,failures,retry_ms) VALUES(?,?,?) ON DUPLICATE KEY UPDATE failures=?,retry_ms=?",
+    [kind, n, Date.now() + wait * minute, n, Date.now() + wait * minute],
+  );
+  return wait ? locked(wait * 60) : failure();
 }

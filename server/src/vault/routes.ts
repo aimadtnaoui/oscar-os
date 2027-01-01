@@ -1,3 +1,7 @@
+import { gate, checkMoments } from "./moments.js";
+import { grantHeader } from "../../../shared/moments.js";
+import { localDay } from "../../../shared/discipline.js";
+import { selectEntries, decode as decodeAnnual } from "../annual/store.js";
 import { albumChange, period } from "../../../shared/album.js";
 import { albumIndex, readAlbum, saveAlbum, sweepAlbum } from "./albums.js";
 import {
@@ -40,6 +44,49 @@ async function used(c: PoolConnection) {
     )[0]!.total,
   );
 }
+// Files predating section markers are private by default. Authorize only
+// actual legacy idea attachments, never a UUID copied into a free-text field.
+async function legacyIdea(c: PoolConnection, id: string) {
+  const docs = await query(
+    c,
+    "SELECT payload FROM vault_records WHERE section_name='ideas' AND LOCATE(?,payload)>0",
+    [id],
+  );
+  const attached = docs.some((row) => {
+    const d = documentSchema.parse(
+      typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload,
+    );
+    return (
+      d.kind === "idea" &&
+      (d.files.some((f) => f.id === id) ||
+        d.pictures.some((p) => [p.id, p.preview, p.thumb].includes(id)))
+    );
+  });
+  // A shared legacy original still belongs behind the MOMENTS gate.
+  return (
+    attached &&
+    !(
+      await query(
+        c,
+        "SELECT 1 FROM vault_records WHERE section_name IN ('moments','album') AND LOCATE(?,payload)>0 LIMIT 1",
+        [id],
+      )
+    ).length
+  );
+}
+async function goals(c: PoolConnection, year: number) {
+  const data = decodeAnnual(
+    await query(
+      c,
+      selectEntries +
+        " WHERE c.year_number=? AND e.entry_type='goal' ORDER BY c.id,e.entity_key",
+      [String(year)],
+    ),
+  );
+  return data.entries
+    .filter((e) => !data.removed.has(e.id))
+    .map((e) => ({ id: e.id, name: e.name }));
+}
 async function validateLinks(c: PoolConnection, d: Doc) {
   const refs = new Map<string, string[]>();
   function photo(p?: Picture) {
@@ -53,6 +100,7 @@ async function validateLinks(c: PoolConnection, d: Doc) {
     for (const pdf of d.pdfs) refs.set(pdf.id, ["pdf"]);
     requireVault(d.library !== "moments" || d.year >= 2024);
   }
+  if (d.kind === "achievement") d.pictures.forEach(photo);
   if (d.kind === "idea") {
     d.pictures.forEach(photo);
     for (const item of d.files) refs.set(item.id, ["pdf", "attachment"]);
@@ -72,6 +120,15 @@ async function validateLinks(c: PoolConnection, d: Doc) {
       ")",
     [...refs.keys()],
   );
+  for (const file of files) {
+    if (section(d) === "moments") continue;
+    if (file.media.startsWith("space_")) file.media = file.media.slice(6);
+    else
+      requireVault(
+        d.kind === "idea" && (await legacyIdea(c, file.file_id)),
+        403,
+      );
+  }
   requireVault(
     files.length === refs.size &&
       files.every((f) => refs.get(f.file_id)?.includes(f.media)),
@@ -195,6 +252,26 @@ export function vaultRoutes(
     );
     next();
   });
+  api.get("/moments-lock", async (_, res) => {
+    const [state] = await read((c) =>
+      query(
+        c,
+        "SELECT pin_hash IS NOT NULL AS configured FROM moments_lock WHERE id=1",
+      ),
+    );
+    res.json({ configured: !!Number(state?.configured) });
+  });
+  api.post("/moments-lock", async (req, res) => {
+    requireVault(req.is("application/json"), 415);
+    const result = await gate(access, token(req)!, req);
+    if (result.retry) res.set("Retry-After", String(result.retry));
+    if (result.grant) res.json({ grant: result.grant });
+    else res.status(result.status).end();
+  });
+  api.get("/achievement-goals/:year", async (req, res) => {
+    requireVault(/^(202[789]|2030)$/.test(req.params.year));
+    res.json(await read((c) => goals(c, Number(req.params.year))));
+  });
   api.get("/security/keys", async (_, res) => {
     const keys = await access.database.withSession((orm, c) =>
       orm.transaction(() => accessSnapshot(c)),
@@ -241,7 +318,8 @@ export function vaultRoutes(
     res.json(await usage(root, await read(used))),
   );
   let nextSweep = 0;
-  api.get("/albums", async (_, res) => {
+  api.get("/albums", async (req, res) => {
+    await read((c) => checkMoments(c, req, token(req)!));
     res.json(await read(albumIndex));
     if (Date.now() >= nextSweep) {
       nextSweep = Date.now() + 3600000;
@@ -253,12 +331,20 @@ export function vaultRoutes(
       year: Number(req.params.year),
       month: Number(req.params.month),
     });
-    res.json(await read((c) => readAlbum(c, year, month)));
+    res.json(
+      await read(async (c) => {
+        await checkMoments(c, req, token(req)!);
+        return readAlbum(c, year, month);
+      }),
+    );
   });
   api.post("/albums", async (req, res) => {
     requireVault(req.is("application/json"), 415);
     const change = albumChange.parse(req.body);
-    const row = await commit(token(req)!, (c) => saveAlbum(c, change));
+    const row = await commit(token(req)!, async (c) => {
+      await checkMoments(c, req, token(req)!, true);
+      return saveAlbum(c, change);
+    });
     if (change.purge) row.cleanupPending = await sweepAlbum(read, root, false);
     res.json(row);
   });
@@ -274,6 +360,10 @@ export function vaultRoutes(
     requireVault(file, 404);
     if (file.media === "sealed")
       authorize(req, await read((c) => currentKeys(c)));
+    else if (file.media.startsWith("space_")) file.media = file.media.slice(6);
+    else if (req.get(grantHeader))
+      await read((c) => checkMoments(c, req, token(req)!));
+    else requireVault(await read((c) => legacyIdea(c, id)), 403);
     await deliver(res, root, file);
   });
   let uploading = false;
@@ -285,6 +375,8 @@ export function vaultRoutes(
         ? uuid.parse(req.get("X-Oscar-Item"))
         : null;
     const staged = req.get("X-Oscar-Album") === "1";
+    const memory = staged || !!req.get(grantHeader);
+    if (memory) await read((c) => checkMoments(c, req, token(req)!));
     if (staged) {
       const id = uuid.parse(req.params.id);
       const media = req.params.media;
@@ -357,13 +449,18 @@ export function vaultRoutes(
           );
           return;
         }
+        if (memory) await checkMoments(c, req, token(req)!, true);
         requireVault((await used(c)) + data.bytes <= capacity, 507);
         await c.execute(
           "INSERT INTO vault_files(file_id,relative_path,media,byte_count,digest) VALUES(?,?,?,?,?)",
           [
             data.id,
             data.path,
-            staged ? "stage_" + data.media : data.media,
+            staged
+              ? "stage_" + data.media
+              : memory
+                ? data.media
+                : "space_" + data.media,
             data.bytes,
             data.digest,
           ],
@@ -396,6 +493,8 @@ export function vaultRoutes(
   });
   api.get("/:section", async (req, res) => {
     const group = sections.parse(req.params.section);
+    if (group === "moments")
+      await read((c) => checkMoments(c, req, token(req)!));
     const after = String(req.query.after ?? "");
     requireVault(/^[a-z0-9-]{0,96}$/.test(after));
     const rows = await read(async (c) => {
@@ -497,6 +596,8 @@ export function vaultRoutes(
       payload = JSON.stringify(doc);
     requireVault(Buffer.byteLength(payload) <= recordLimit(doc), 413);
     const saved = await commit(token(req)!, async (c) => {
+      if (section(doc) === "moments")
+        await checkMoments(c, req, token(req)!, true);
       if (doc.kind === "secret") authorize(req, await currentKeys(c, true));
       const [old] = await query(
         c,
@@ -540,7 +641,29 @@ export function vaultRoutes(
       if (doc.kind === "secret") {
         requireVault(links, 409);
         await reconcile(c, doc.id, revision, links);
-      } else await validateLinks(c, doc);
+      } else {
+        if (doc.kind === "achievement") {
+          requireVault(
+            doc.day <= localDay(access.clock?.() ?? new Date()),
+            422,
+          );
+          if (doc.goal) {
+            const prev = old && !vacant ? unpack(old).doc : undefined;
+            if (
+              prev?.kind !== "achievement" ||
+              prev.goal !== doc.goal ||
+              prev.day.slice(0, 4) !== doc.day.slice(0, 4)
+            )
+              requireVault(
+                (await goals(c, Number(doc.day.slice(0, 4)))).some(
+                  (g) => g.id === doc.goal,
+                ),
+                422,
+              );
+          }
+        }
+        await validateLinks(c, doc);
+      }
       if (old)
         await c.execute(
           "UPDATE vault_records SET revision=revision+1, request_key=?,payload=?,section_name=? WHERE record_key=?",

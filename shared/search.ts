@@ -7,9 +7,9 @@ export const sections = {
   debts: "الديون",
   habits: "العادات",
   moments: "ذكرياتي",
-  vision: "لوحة رؤيتي",
+  achievements: "إنجازاتي",
   ideas: "بنك أفكاري",
-  future: "مستقبلي",
+
   reminders: "التذكيرات الشخصية",
 } as const;
 export type Section = keyof typeof sections;

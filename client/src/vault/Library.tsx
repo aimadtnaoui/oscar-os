@@ -1,3 +1,4 @@
+import { PrivateImage, mediaBlob } from "./PrivateMedia";
 import { MonthlyAlbum } from "./MonthlyAlbum";
 import { useAlbums } from "./albumStore";
 import { useTarget } from "../search/navigation";
@@ -23,7 +24,7 @@ import {
 import { Collage } from "./Collage";
 import { renderArt } from "./art";
 import { Files, Picker, imageTypes, picture } from "./media";
-import { fileURL, type Shelf } from "./shelf";
+import { type Shelf } from "./shelf";
 
 const months = Array.from({ length: 12 }, (_, i) =>
   new Intl.DateTimeFormat("ar-MA", { month: "long" }).format(
@@ -149,7 +150,7 @@ function Book({ s, volume }: { s: Shelf; volume: Of<"volume"> }) {
       {
         heading:
           (library === "moments" ? "ذكرياتي" : "لوحة رؤيتي") + " · " + year,
-        image: cover && fileURL(cover.id),
+        image: cover && URL.createObjectURL(await mediaBlob(cover.id)),
       },
     ];
     try {
@@ -225,12 +226,7 @@ function ordered(s: Shelf) {
     );
 }
 function Boards({ s, year }: { s: Shelf; year: number }) {
-  const hit = useTarget();
-  const [id, choose] = useState(() =>
-    hit?.section === "vision" && hit.year === year
-      ? hit.id.replace(/^page-/, "")
-      : "",
-  );
+  const [id, choose] = useState("");
   const pages = ordered(s).filter((p) => p.year === year);
   const page = pages.find((p) => p.id === id) ?? pages[0];
   return (
@@ -477,7 +473,7 @@ export function Library({
               onClick={() => setYear(y)}
             >
               {cover && (
-                <img loading="lazy" alt="" src={fileURL(cover.thumb)} />
+                <PrivateImage loading="lazy" alt="" file={cover.thumb} />
               )}
               <span>{y}</span>
             </button>

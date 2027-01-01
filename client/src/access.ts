@@ -53,6 +53,7 @@ async function presence(action: "lock" | "pause" | "pulse", device: string) {
     signal: AbortSignal.timeout(10000),
   });
 }
+import { memoryHeaders } from "./vault/lease";
 export async function request(
   path: string,
   body?: unknown,
@@ -70,6 +71,7 @@ export async function request(
           headers: {
             "Content-Type": "application/json",
             "X-Oscar": "1",
+            ...(path === "search" ? memoryHeaders() : {}),
             ...(path === "annual" || path === "discipline"
               ? { "X-Oscar-History": "1" }
               : {}),

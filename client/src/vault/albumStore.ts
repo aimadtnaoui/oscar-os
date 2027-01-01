@@ -9,7 +9,8 @@ import {
 } from "../../../shared/album";
 import { localDay } from "../../../shared/discipline";
 import { maxFile, type Of } from "../../../shared/vault";
-import { Blocked, conflict, general } from "../history/engine";
+import { memory } from "./lease";
+import { Blocked, conflict } from "../history/engine";
 import { api, Problem, message, type Shelf } from "./shelf";
 import { picture } from "./media";
 
@@ -120,6 +121,7 @@ async function post(change: AlbumChange) {
   return row;
 }
 export async function save(before: AlbumRow, doc: Album, purge?: string[]) {
+  const general = memory()!.timeline;
   const finish = general.begin();
   const scope = albumKey(doc);
   try {

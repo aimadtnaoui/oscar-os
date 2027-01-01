@@ -189,12 +189,17 @@ function Session({ s, lock }: { s: Shelf; lock: () => void }) {
     const controller = new AbortController();
 
     const signal = controller.signal;
-    void keyInfo(signal)
+    void keyInfo(AbortSignal.any([signal, AbortSignal.timeout(12000)]))
       .then((value) => {
         if (!signal.aborted) configured({ ...value, controller });
       })
-      .catch(() => {
-        if (!signal.aborted) fail("تعذّر التحقق من إعدادات الخزنة.");
+      .catch((e) => {
+        if (!signal.aborted)
+          fail(
+            e instanceof Problem && e.status === 401
+              ? e.message
+              : "تعذّر التحقق من إعدادات الخزنة. راجع الاتصال.",
+          );
       });
     let last = Date.now(),
       timer: number;
@@ -282,7 +287,9 @@ function Session({ s, lock }: { s: Shelf; lock: () => void }) {
         <button onClick={lock}>إعادة المحاولة</button>
       </div>
     ) : (
-      <small>جارٍ التحقق من الخزنة…</small>
+      <div className="space-loading" role="status">
+        جارٍ التحقق من الخزنة…
+      </div>
     );
   if (access)
     return (

@@ -216,14 +216,14 @@ const months = new Intl.DateTimeFormat("ar-MA", {
   month: "long",
   timeZone: "UTC",
 });
-type Library = "moments" | "vision" | "ideas" | "future";
+type Library = "moments" | "ideas";
 const names = (list: { name: string }[]) => list.map((f) => f.name);
 function library(section: Library): Adapter {
   return {
     sections: [section],
     async run(ctx) {
       const { year } = ctx.input;
-      const independent = section === "ideas" || section === "future";
+      const independent = section === "ideas";
       if (year && independent) return;
       let labels: Record<string, string> = {};
       if (independent) {
@@ -389,9 +389,34 @@ export const registry: Adapter[] = [
   habits,
   reminders,
   library("moments"),
-  library("vision"),
+  {
+    sections: ["achievements"],
+    async run(ctx) {
+      await scan(
+        ctx,
+        "SELECT record_key search_id,payload FROM vault_records WHERE section_name='achievements' AND record_key>?",
+        [],
+        (r) => {
+          const d = decode<Of<"achievement">>(r.payload);
+          const year = Number(d.day.slice(0, 4));
+          if (!ctx.input.year || ctx.input.year === year)
+            ctx.add(
+              { section: "achievements", id: d.id, year },
+              {
+                title: d.title,
+                text: text(
+                  d.category,
+                  d.description,
+                  d.day,
+                  ...names(d.pictures),
+                ),
+              },
+            );
+        },
+      );
+    },
+  },
   library("ideas"),
-  library("future"),
 ];
 
 export async function search(
@@ -399,10 +424,12 @@ export async function search(
   input: SearchInput,
   stopped = () => false,
   today = localDay(new Date()),
+  unlocked = false,
 ) {
   const { add, results } = ranking<Target>(input.query);
   for (const adapter of registry) {
     if (stopped()) break;
+    if (!unlocked && adapter.sections.includes("moments")) continue;
     if (!input.section || adapter.sections.includes(input.section))
       await adapter.run({ c, input, add, stopped, today });
   }

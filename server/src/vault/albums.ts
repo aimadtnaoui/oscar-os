@@ -109,7 +109,7 @@ async function retire(c: Connection, targets: AlbumPhoto[], remaining: Album) {
   while (candidates.size) {
     const page = await rows(
       c,
-      "SELECT record_key,payload FROM vault_records WHERE section_name IN ('moments','album','vision','ideas','future') AND record_key<>? AND record_key>? ORDER BY record_key LIMIT 12",
+      "SELECT record_key,payload FROM vault_records WHERE section_name IN ('moments','album','vision','ideas','future','achievements') AND record_key<>? AND record_key>? ORDER BY record_key LIMIT 12",
       [albumKey(remaining), after],
     );
     for (const r of page) {

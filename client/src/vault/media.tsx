@@ -1,3 +1,5 @@
+import { memory } from "./lease";
+import { PrivateImage, PrivateDownload } from "./PrivateMedia";
 import {
   lazy,
   Suspense,
@@ -20,7 +22,7 @@ import {
   type Picture,
   type Media,
 } from "../../../shared/vault";
-import { fileURL, putFile, Problem, type Shelf } from "./shelf";
+import { putFile, Problem, type Shelf } from "./shelf";
 const Reader = lazy(() => import("./Reader"));
 export const imageTypes = "image/jpeg,image/png,image/webp,image/gif";
 export const jpeg = (canvas: HTMLCanvasElement, quality: number) =>
@@ -52,6 +54,11 @@ export async function picture(
   const type = media[file.type];
   if (!type || !file.size || file.size > maxFile)
     throw new Problem("اختر صورة JPEG أو PNG أو WebP أو GIF حتى 50 MB.");
+  const scope = memory();
+  const upload = (type: Media, blob: Blob) => {
+    if (scope !== memory()) throw new Problem("تغيّر القسم أثناء الرفع.");
+    return send(type, blob);
+  };
   const img = await createImageBitmap(file);
   try {
     size?.(img.width, img.height);
@@ -83,9 +90,9 @@ export async function picture(
           : await scale(360);
     return {
       name: file.name,
-      id: await send(type, file),
-      thumb: await send("thumb", thumb),
-      preview: await send("preview", preview),
+      id: await upload(type, file),
+      thumb: await upload("thumb", thumb),
+      preview: await upload("preview", preview),
     };
   } finally {
     img.close();
@@ -102,7 +109,7 @@ export function Picker({
   accept?: string;
   multiple?: boolean;
   children?: ReactNode;
-  take: (file: File) => Promise<void>;
+  take: (file: File, index: number) => Promise<void>;
 }) {
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -130,10 +137,13 @@ export function Picker({
           e.target.value = "";
           if (files.length)
             void s.task("جارٍ رفع الملفات…", async () => {
+              const scope = memory();
               for (const [i, file] of files.entries()) {
+                if (scope !== memory())
+                  throw new Problem("تغيّر القسم أثناء الرفع.");
                 s.activity = "رفع " + (i + 1) + " من " + files.length;
                 s.notify();
-                await take(file);
+                await take(file, i);
               }
             });
         }}
@@ -178,15 +188,15 @@ export function Photo({ p }: { p: Picture }) {
   return (
     <>
       <button className="v-thumb" onClick={() => set(true)}>
-        <img loading="lazy" src={fileURL(p.thumb)} alt={p.name} />
+        <PrivateImage loading="lazy" file={p.thumb} alt={p.name} />
       </button>
       {full && (
         <Modal title={p.name} close={() => set(false)}>
-          <a download={p.name} href={fileURL(p.id)}>
+          <PrivateDownload name={p.name} file={p.id}>
             تنزيل الأصل
-          </a>
+          </PrivateDownload>
           <div className="v-original">
-            <img alt={p.name} src={fileURL(p.id)} />
+            <PrivateImage alt={p.name} file={p.id} />
           </div>
         </Modal>
       )}
@@ -244,9 +254,9 @@ export function Files({
               );
             }}
           />
-          <a aria-label="تنزيل الأصل" href={fileURL(f.id)} download={f.name}>
+          <PrivateDownload aria-label="تنزيل الأصل" file={f.id} name={f.name}>
             <ArrowDownToLine />
-          </a>
+          </PrivateDownload>
           {pdf && (
             <Picker
               s={s}
