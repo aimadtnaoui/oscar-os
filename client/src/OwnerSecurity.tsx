@@ -1,8 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { Eye, EyeOff } from "lucide-react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
   lockTimes,
   question,
-  normalizeWord,
+  maxRecoveryWords,
+  recoveryWord,
   type Device,
 } from "../../shared/auth";
 import { request, waitMessage, type Access } from "./access";
@@ -16,29 +18,74 @@ export function Trust() {
     </label>
   );
 }
-function Secret({
+export function Secret({
   label,
   name,
   numeric = false,
+  disabled = false,
 }: {
   label: string;
-  name: string;
+  name: "password" | "current" | "pin" | "confirm" | "words" | "word";
   numeric?: boolean;
+  disabled?: boolean;
 }) {
-  return (
-    <label>
-      {label}
+  const id = useId();
+  const login = name === "password";
+  const target = login ? "password" : id;
+  const input = useRef<HTMLInputElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (!visible) return;
+    const hide = () => setVisible(false);
+    const form = input.current?.form;
+    form?.addEventListener("submit", hide);
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      form?.removeEventListener("submit", hide);
+      document.removeEventListener("visibilitychange", hide);
+    };
+  }, [visible]);
+  const fields = (
+    <>
       <input
-        type="password"
+        ref={input}
+        id={target}
+        type={visible ? "text" : "password"}
         name={name}
         dir="auto"
         required
+        disabled={disabled}
+        placeholder={login ? "أدخل " + label : undefined}
         inputMode={numeric ? "numeric" : undefined}
         pattern={numeric ? "[0-9]{4}" : undefined}
-        maxLength={numeric ? 4 : name === "current" ? 256 : 128}
-        autoComplete={name === "current" ? "current-password" : "new-password"}
+        maxLength={numeric ? 4 : login || name === "current" ? 256 : 128}
+        autoComplete={login ? "current-password" : "off"}
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
       />
-    </label>
+      <button
+        className="eye"
+        type="button"
+        aria-controls={target}
+        aria-label={(visible ? "إخفاء " : "إظهار ") + label}
+        aria-pressed={visible}
+        onClick={() => setVisible((v) => !v)}
+      >
+        {visible ? (
+          <EyeOff aria-hidden size={20} />
+        ) : (
+          <Eye aria-hidden size={20} />
+        )}
+      </button>
+    </>
+  );
+  if (login) return fields;
+  return (
+    <div className="owner-secret">
+      <label htmlFor={target}>{label}</label>
+      <div className="owner-secret-field">{fields}</div>
+    </div>
   );
 }
 function NewPin() {
@@ -70,8 +117,9 @@ function Words() {
   return (
     <>
       <p>
-        اختر عبارة استرداد قوية ومستقلة عن الخزنة. لكل صيغة 12 حرفاً على الأقل
-        دون المسافات والشرطات. لا يهم حجم الأحرف الإنجليزية.
+        أدخل كل صيغة في حقل مستقل. لا فرق بين الأحرف الإنجليزية الكبيرة
+        والصغيرة. الحفظ يستبدل جميع الصيغ السابقة. اختر كلمة يصعب تخمينها ولا
+        تستخدم كلمة الخزنة.
       </p>
       {Array.from({ length: n }, (_, i) => (
         <Secret
@@ -81,7 +129,7 @@ function Words() {
         />
       ))}
       <div className="auth-options">
-        {n < 4 && (
+        {n < maxRecoveryWords && (
           <button type="button" onClick={() => change(n + 1)}>
             إضافة صيغة
           </button>
@@ -128,13 +176,13 @@ function useCommand() {
     if (fields.has("minutes")) body.minutes = Number(fields.get("minutes"));
     if (fields.has("answer"))
       body.answer = String(fields.get("answer")).split("-").reverse().join("/");
-    if (fields.has("words")) {
-      const words = fields.getAll("words").map(String);
-      if (words.some((w) => normalizeWord(w).length < 12 || !/\p{L}/u.test(w)))
-        return say(
-          "يلزم لكل صيغة 12 محرفاً على الأقل تتضمن حروفاً دون احتساب المسافات والشرطات.",
-        );
-      body.words = words;
+    if (fields.has("words") || fields.has("word")) {
+      const variants = fields
+        .getAll(fields.has("words") ? "words" : "word")
+        .map(String);
+      if (variants.some((value) => !recoveryWord.safeParse(value).success))
+        return say("أدخل صيغة صالحة في كل حقل.");
+      if (fields.has("words")) body.words = variants;
     }
     wait(true);
     say("");

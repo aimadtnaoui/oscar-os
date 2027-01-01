@@ -1,8 +1,8 @@
-import { Trust, Recovery } from "./OwnerSecurity";
+import { Trust, Recovery, Secret } from "./OwnerSecurity";
 import { Brand } from "./Brand";
 import { Dial } from "./Dial";
 import { useEffect, useState } from "react";
-import { ArrowLeft, Eye, EyeOff, LockKeyhole } from "lucide-react";
+import { ArrowLeft, LockKeyhole } from "lucide-react";
 import { SystemStatus } from "./SystemStatus";
 import { Landscape } from "./Landscape";
 import { useAccess, type Access } from "./access";
@@ -22,7 +22,6 @@ function Login({ access, online }: { access: Access; online: boolean }) {
   const [forgot, setForgot] = useState(false);
   const { pin, trusted } = access.mode;
   const title = pin ? "رمز الدخول" : "كلمة المرور";
-  const [visible, setVisible] = useState(false);
   return (
     <main className="entry">
       <section className="panel">
@@ -38,7 +37,6 @@ function Login({ access, online }: { access: Access; online: boolean }) {
               const form = event.currentTarget;
               const fields = new FormData(form);
               const value = String(fields.get("password"));
-              setVisible(false);
               form.reset();
               void access.login(value, fields.has("trust"));
             }}
@@ -51,28 +49,13 @@ function Login({ access, online }: { access: Access; online: boolean }) {
             <label htmlFor="password">{title}</label>
             <div className="field">
               <LockKeyhole aria-hidden size={19} />
-              <input
-                id="password"
-                dir="auto"
-                type={visible ? "text" : "password"}
-                placeholder={"أدخل " + title}
-                inputMode={pin ? "numeric" : undefined}
-                pattern={pin ? "[0-9]{4}" : undefined}
+              <Secret
+                key={title}
                 name="password"
-                autoComplete="current-password"
-                required
-                maxLength={pin ? 4 : 256}
+                label={title}
+                numeric={pin}
                 disabled={access.busy || access.loading || !online}
               />
-              <button
-                type="button"
-                className="eye"
-                aria-label={(visible ? "إخفاء " : "إظهار ") + title}
-                aria-pressed={visible}
-                onClick={() => setVisible(!visible)}
-              >
-                {visible ? <EyeOff size={20} /> : <Eye size={20} />}
-              </button>
             </div>
             {pin && !trusted && <Trust />}
             <button
