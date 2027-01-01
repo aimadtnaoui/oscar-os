@@ -38,7 +38,11 @@ export function download(blob: Blob, name: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
-export async function picture(file: File): Promise<Picture> {
+export async function picture(
+  file: File,
+  send: (type: Media, blob: Blob) => Promise<string> = putFile,
+  size?: (w: number, h: number) => void,
+): Promise<Picture> {
   const media: Record<string, Media> = {
     "image/jpeg": "jpeg",
     "image/png": "png",
@@ -50,8 +54,14 @@ export async function picture(file: File): Promise<Picture> {
     throw new Problem("اختر صورة JPEG أو PNG أو WebP أو GIF حتى 50 MB.");
   const img = await createImageBitmap(file);
   try {
+    size?.(img.width, img.height);
     const scale = async (edge: number) => {
-      const canvas = document.createElement("canvas");
+      const canvas =
+        size &&
+        typeof OffscreenCanvas !== "undefined" &&
+        typeof OffscreenCanvas.prototype.convertToBlob === "function"
+          ? new OffscreenCanvas(1, 1)
+          : document.createElement("canvas");
       const factor = Math.min(1, edge / Math.max(img.width, img.height));
       canvas.width = Math.max(1, Math.round(img.width * factor));
       canvas.height = Math.max(1, Math.round(img.height * factor));
@@ -59,17 +69,23 @@ export async function picture(file: File): Promise<Picture> {
       ctx.fillStyle = "#161616";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      const out = await jpeg(canvas, 0.84);
+      const out =
+        canvas instanceof HTMLCanvasElement
+          ? await jpeg(canvas, 0.84)
+          : await canvas.convertToBlob({ type: "image/jpeg", quality: 0.84 });
       canvas.width = 0;
       return out;
     };
     const preview = await scale(1440),
-      thumb = await scale(360);
+      thumb =
+        size && Math.max(img.width, img.height) <= 360
+          ? preview
+          : await scale(360);
     return {
       name: file.name,
-      id: await putFile(type, file),
-      thumb: await putFile("thumb", thumb),
-      preview: await putFile("preview", preview),
+      id: await send(type, file),
+      thumb: await send("thumb", thumb),
+      preview: await send("preview", preview),
     };
   } finally {
     img.close();

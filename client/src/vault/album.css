@@ -1,0 +1,254 @@
+.ma-album {
+  container-type: inline-size;
+  border-block: 1px solid var(--line);
+  margin-block: 24px 16px;
+  padding-block: 21px 26px;
+}
+.ma-head,
+.ma-actions,
+.ma-bar,
+.ma-bulk {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.vault .ma-head h3 {
+  font-size: 1.25rem;
+  margin: 0;
+  margin-inline-end: auto;
+}
+.ma-head small {
+  font-size: 0.88rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  margin-inline-start: 0.5em;
+}
+.ma-modes {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  margin-top: 20px;
+  border-bottom: 1px solid var(--line);
+}
+.vault .ma-modes button,
+.vault .ma-bar button {
+  border: 0;
+  border-radius: 0;
+  color: #bcbab6;
+  padding: 9px 6px;
+  min-height: 42px;
+}
+.vault .ma-modes button[aria-pressed="true"] {
+  box-shadow: inset 0 -2px var(--gold);
+  background: linear-gradient(0deg, var(--tint), transparent);
+}
+.ma-bar {
+  margin-block: 6px;
+  gap: 3px;
+}
+.vault .ma-bar button {
+  font-size: 0.83rem;
+}
+.ma-bar button:nth-last-child(2) {
+  margin-inline-start: auto;
+}
+.ma-wall {
+  position: relative;
+  isolation: isolate;
+}
+.vault .ma-tile {
+  display: block;
+  position: absolute;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--ink);
+}
+.ma-tile img,
+.ma-frame img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+.ma-tile[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 3px var(--gold);
+  border-radius: inherit;
+}
+.ma-more,
+.ma-star {
+  position: absolute;
+  top: 9px;
+  inset-inline-end: 9px;
+  width: 31px;
+  height: 31px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #080808a6;
+  color: white;
+}
+.ma-star {
+  inset-inline: auto 9px;
+  color: var(--gold);
+}
+.ma-tile[aria-pressed="true"] .ma-more {
+  background: var(--gold);
+  color: #121212;
+}
+.ma-note {
+  position: absolute;
+  inset: auto 0 0;
+  display: grid;
+  text-align: start;
+  gap: 2px;
+  padding: 36px 18px 13px;
+  color: white;
+  background: linear-gradient(transparent, #090806dc);
+}
+.ma-note time {
+  font-size: 0.86rem;
+  color: #f0d596;
+}
+.ma-note bdi {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ma-empty {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
+  color: #c6c2bb;
+  border: 1px dashed #dfbc7538;
+  border-radius: 6px;
+  min-height: 165px;
+  background: radial-gradient(ellipse at bottom, var(--tint), transparent 80%);
+}
+.ma-empty svg {
+  width: 28px;
+  height: 28px;
+  color: var(--gold);
+}
+.ma-album progress {
+  width: 100%;
+  accent-color: var(--gold);
+}
+.ma-bulk,
+.ma-editor fieldset {
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.ma-bulk {
+  padding-bottom: 12px;
+}
+.ma-errors {
+  max-height: 180px;
+  overflow: auto;
+  margin-bottom: 15px;
+}
+.ma-errors summary,
+.ma-pdf summary {
+  cursor: pointer;
+  color: var(--gold);
+  padding-block: 10px;
+}
+.ma-tile.ma-broken::before {
+  content: "تعذّر تحميل الصورة";
+  color: var(--gold);
+}
+.ma-editor {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 20px;
+  align-items: start;
+  margin-top: 16px;
+}
+.ma-frame {
+  overflow: hidden;
+  margin: auto;
+  background: #111;
+  border-radius: 5px;
+}
+.ma-editor fieldset,
+.ma-editor label {
+  display: grid;
+  gap: 12px;
+}
+.ma-editor label {
+  grid-template-columns: 72px 1fr;
+  align-items: center;
+  font-size: 0.92rem;
+}
+.vault .ma-editor input[type="range"] {
+  max-width: none;
+}
+.vault .ma-album .v-modal:has(.ma-editor) {
+  max-width: 920px;
+}
+.vault .ma-album .v-modal:has(.ma-actions):not(:has(img)) {
+  max-width: 460px;
+}
+@container (max-width:510px) {
+  .vault .ma-modes button {
+    flex-direction: column;
+    gap: 4px;
+    font-size: 0.81rem;
+    padding-inline: 0;
+  }
+  .vault .ma-head .v-gold {
+    padding-inline: 10px;
+  }
+  .vault .ma-bar button {
+    font-size: 0.76rem;
+    padding-inline: 4px;
+    gap: 4px;
+  }
+  .ma-more,
+  .ma-star {
+    top: 5px;
+    inset-inline-end: 5px;
+    width: 25px;
+    height: 25px;
+  }
+  .ma-star {
+    inset-inline: auto 5px;
+  }
+}
+@media (max-width: 750px) {
+  .ma-editor {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  .ma-editor fieldset {
+    gap: 9px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ma-tile {
+    animation: ma-enter 0.23s ease;
+  }
+  @keyframes ma-enter {
+    from {
+      opacity: 0.35;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  .ma-more {
+    transition: background 0.2s;
+  }
+  .ma-tile:hover .ma-more {
+    background: #0a0908ed;
+    color: var(--gold);
+  }
+}

@@ -135,6 +135,7 @@ test("vault upgrade, private books, standalone collections and browser-only secr
     const text = "قصة الشهر · January";
     await page.getByLabel("قصة الشهر").fill(text);
     const png = await page.locator(".v-books").screenshot();
+    await page.locator(".ma-pdf summary").click();
     await page
       .locator(".v-collage input[type=file]")
       .setInputFiles({ name: "test.png", mimeType: "image/png", buffer: png });
@@ -305,6 +306,7 @@ test("vault safeguards: damaged entries, old devices, sealed files and UTF-8 aut
     const png = await page.evaluate(
       () => document.createElement("canvas").toDataURL().split(",")[1]!,
     );
+    await page.locator(".ma-pdf summary").click();
     await page.locator(".v-collage input[type=file]").setInputFiles({
       name: "تجربة.png",
       mimeType: "image/png",
@@ -1371,6 +1373,390 @@ test("history: story, encrypted edits, attachments and lock isolation", async ({
       await btn("أول").waitFor();
       await expect(undo).toBeDisabled();
       await expect(redo).toBeDisabled();
+    },
+    "current",
+  );
+});
+
+test("MOMENTS adaptive album, lost acknowledgements, crops, bins and PDF references", async ({
+  page,
+  request,
+}) => {
+  await withVault(
+    page,
+    async ({ api, origin }) => {
+      test.setTimeout(210000);
+      const errors: string[] = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      const btn = (name: string) =>
+        page.getByRole("button", { name, exact: true });
+      const gallery = page.locator(".ma-album");
+      const tiles = gallery.locator(".ma-tile");
+      const input = gallery.locator('input[type="file"]');
+      const month = page.locator(".v-months button");
+      const url = api + "/albums/2024/1";
+      const row = async () => (await page.request.get(url)).json();
+      const headers = { origin, "X-Oscar": "1" };
+      const search = async () =>
+        (
+          await page.request.post(origin + "/api/search", {
+            headers,
+            data: { section: "moments", query: "الميناء", year: 2024 },
+          })
+        ).json();
+      const january = async () => {
+        await btn("2024").click();
+        await month.first().click();
+        await expect(gallery).toBeVisible();
+      };
+      await january();
+      expect((await request.get(url)).status()).toBe(401);
+      await expect(gallery.locator(".ma-empty")).toBeVisible();
+      const make = async (n: number) =>
+        (
+          await page.evaluate(
+            (n) =>
+              Array.from({ length: n }, (_, i) => {
+                const c = document.createElement("canvas");
+                c.width = [72, 130, 96][i % 3]!;
+                c.height = 96;
+                const ctx = c.getContext("2d")!;
+                ctx.fillStyle = "hsl(" + i * 41 + " 45% 44%)";
+                ctx.fillRect(0, 0, c.width, c.height);
+                ctx.fillStyle = "white";
+                ctx.fillText(String(i), 10, 40);
+                return c.toDataURL().split(",")[1]!;
+              }),
+            n,
+          )
+        ).map((data, i) => ({
+          name: i + ".png",
+          mimeType: "image/png",
+          buffer: Buffer.from(data, "base64"),
+        }));
+      const files = await make(4);
+      let lost = "";
+      await page.route(
+        "**/api/vault/files/png/*",
+        async (route) => {
+          const result = await route.fetch();
+          expect(result.status()).toBe(201);
+          lost = route.request().url().split("/").at(-1)!;
+          await route.abort("internetdisconnected");
+        },
+        { times: 1 },
+      );
+      await input.setInputFiles(files.slice(0, 3));
+      await expect(tiles).toHaveCount(2);
+      expect((await page.request.get(api + "/files/" + lost)).status()).toBe(
+        404,
+      );
+      await btn("إعادة المحاولة").click();
+      await expect(tiles).toHaveCount(3);
+      await expect(gallery.locator("progress")).toBeHidden();
+      await input.setInputFiles(files[0]!);
+      await expect(btn("إضافة صور")).toBeEnabled();
+      await expect(tiles).toHaveCount(3);
+      await expect(gallery.getByText(/الصور المكرّرة/)).toBeVisible();
+      const initial = await row();
+      expect(initial.doc.photos[2].id).toBe(lost);
+      expect(
+        await (await page.request.get(api + "/files/" + lost)).body(),
+      ).toEqual(files[0]!.buffer);
+      await tiles.first().click();
+      await page.getByLabel("الوصف", { exact: true }).fill("الميناء");
+      await page.getByLabel("التاريخ", { exact: true }).fill("2024-01-12");
+      await page.getByLabel("الترتيب", { exact: true }).fill("2");
+      await btn("صورة مميزة").click();
+      const ranges = page.locator(".ma-editor input[type=range]");
+      await ranges.nth(0).fill("2");
+      await ranges.nth(1).fill("0.3");
+      await ranges.nth(2).fill("0.8");
+      await btn("حفظ التعديلات").click();
+      await expect(tiles.nth(1).locator(".ma-star")).toBeVisible();
+      expect(await search()).toHaveLength(1);
+      expect((await row()).doc.photos[1].crops.smart).toEqual({
+        zoom: 2,
+        x: 0.3,
+        y: 0.8,
+      });
+      expect(
+        (
+          await page.request.post(api + "/albums", {
+            headers,
+            data: { ...initial, dates: undefined, request: randomUUID() },
+          })
+        ).status(),
+      ).toBe(409);
+      for (const mode of ["شبكي", "متدرّج", "مجلة", "يوميات"]) {
+        await btn(mode).click();
+        await expect(btn(mode)).toHaveAttribute("aria-pressed", "true");
+        await expect(tiles).toHaveCount(3);
+      }
+      await expect(gallery.getByText("الميناء")).toBeVisible();
+      await btn("الوصف").click();
+      await expect(gallery.getByText("الميناء")).toHaveCount(0);
+      await month.nth(1).click();
+      await expect(gallery.locator(".ma-empty")).toBeVisible();
+      await expect(btn("ذكي")).toHaveAttribute("aria-pressed", "true");
+      await btn("شبكي").click();
+      await expect(btn("شبكي")).toHaveAttribute("aria-pressed", "true");
+      await btn("2025").click();
+      await expect(btn("ذكي")).toHaveAttribute("aria-pressed", "true");
+      await page.reload();
+      await january();
+      await expect(btn("يوميات")).toHaveAttribute("aria-pressed", "true");
+      await btn("ذكي").click();
+      await expect(tiles.nth(1).locator("img")).toHaveCSS(
+        "transform",
+        "matrix(2, 0, 0, 2, 0, 0)",
+      );
+      await tiles.nth(1).click();
+      await btn("إخفاء من الكولاج").click();
+      await expect(tiles).toHaveCount(2);
+      await btn("تراجع").click();
+      await expect(tiles).toHaveCount(3);
+      await btn("إعادة التنفيذ").click();
+      await expect(tiles).toHaveCount(2);
+      await btn("المخفية 1").click();
+      await tiles.first().click();
+      await btn("إظهار في الكولاج").click();
+      await expect(tiles).toHaveCount(0);
+      await btn("الكولاج").click();
+      await expect(tiles).toHaveCount(3);
+      const all = async () => {
+        await btn("تحديد").click();
+        await gallery.getByRole("button", { name: /تحديد الكل/ }).click();
+      };
+      await all();
+      await btn("نقل إلى السلة").click();
+      await btn("تأكيد النقل").click();
+      await expect(tiles).toHaveCount(0);
+      expect(await search()).toHaveLength(0);
+      await btn("السلة 3").click();
+      await expect(tiles).toHaveCount(3);
+      await tiles.first().click();
+      await btn("استرجاع").click();
+      await expect(tiles).toHaveCount(2);
+      await tiles.last().click();
+      await btn("حذف نهائي").click();
+      await btn("تأكيد الحذف النهائي").click();
+      await expect(tiles).toHaveCount(1);
+      expect((await page.request.get(api + "/files/" + lost)).status()).toBe(
+        404,
+      );
+      await all();
+      await btn("استرجاع").click();
+      await expect(tiles).toHaveCount(0);
+      await btn("الكولاج").click();
+      await expect(tiles).toHaveCount(2);
+      await tiles.last().click();
+      await btn("نقل إلى السلة").click();
+      await btn("تأكيد النقل").click();
+      await expect(tiles).toHaveCount(1);
+      await page.getByLabel("قصة الشهر").fill("نص مستقل");
+      await page.locator(".ma-pdf summary").click();
+      await page
+        .locator(".v-collage input[type=file]")
+        .setInputFiles(files[3]!);
+      await expect(page.locator(".v-layer img")).toBeVisible();
+      await expect(page.locator(".v-meta [role=status]")).toHaveText(
+        "تم الحفظ",
+      );
+      const book = async () =>
+        (await (await page.request.get(api + "/moments")).json()).rows[0].doc;
+      const previous = await book();
+      await tiles.last().click();
+      await btn("نقل إلى السلة").click();
+      await btn("تأكيد النقل").click();
+      await expect(tiles).toHaveCount(1);
+      await btn("السلة 2").click();
+      await tiles.last().click();
+      await btn("حذف نهائي").click();
+      await btn("تأكيد الحذف النهائي").click();
+      await expect(tiles).toHaveCount(1);
+      expect(await book()).toEqual(previous);
+      expect(
+        (
+          await page.request.get(api + "/files/" + previous.photos[0].id)
+        ).status(),
+      ).toBe(200);
+      await page.reload();
+      await january();
+      await expect(tiles).toHaveCount(1);
+      await page.context().setOffline(true);
+      await input.setInputFiles(files[3]!);
+      await expect(btn("إعادة المحاولة")).toBeVisible();
+      await page.context().setOffline(false);
+      await btn("إعادة المحاولة").click();
+      await expect(tiles).toHaveCount(2);
+      await tiles.first().dragTo(tiles.last());
+      await expect(tiles.first()).toHaveAttribute("aria-label", "خيارات 3.png");
+      await tiles.first().click();
+      await page.getByLabel("الوصف", { exact: true }).fill("الميناء");
+      await btn("حفظ التعديلات").click();
+      await expect(gallery.locator("dialog")).toHaveCount(0);
+      await month.nth(1).click();
+      await btn("البحث الشامل").click();
+      await page.getByLabel("كلمة البحث").fill("الميناء");
+      await page.locator(".find-result").click();
+      await expect(gallery.locator("dialog")).toBeVisible();
+      await expect(page.getByLabel("الوصف", { exact: true })).toHaveValue(
+        "الميناء",
+      );
+      await btn("إعادة ضبط").click();
+      await expect(ranges.first()).toHaveValue("1");
+      await btn("عرض الأصل").click();
+      await expect(gallery.locator(".v-original img")).toBeVisible();
+      await btn("إغلاق").click();
+      await all();
+      await btn("نقل إلى السلة").click();
+      await btn("تأكيد النقل").click();
+      await btn("السلة 3").click();
+      await all();
+      await btn("حذف نهائي").click();
+      await btn("تأكيد الحذف النهائي").click();
+      await expect(gallery.getByText("السلة فارغة")).toBeVisible();
+      expect((await row()).doc.photos).toEqual([]);
+      expect(errors).toEqual([]);
+    },
+    "current",
+  );
+});
+
+test("MOMENTS responsive layouts and lazy delivery for 200 photos", async ({
+  page,
+}) => {
+  await withVault(
+    page,
+    async ({ api }) => {
+      test.setTimeout(630000);
+      const errors: string[] = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      const requests = new Set<string>();
+      page.on("request", (req) => {
+        if (req.method() === "GET" && req.url().startsWith(api + "/files/"))
+          requests.add(req.url().split("/").at(-1)!);
+      });
+      const gallery = page.locator(".ma-album");
+      const tiles = gallery.locator(".ma-tile");
+      const input = gallery.locator('input[type="file"]');
+      await page.getByRole("button", { name: "2024", exact: true }).click();
+      await page.locator(".v-months button").first().click();
+      const samples = process.env.MOMENTS_SAMPLES;
+      const preview = process.env.OSCAR_PREVIEWS;
+      if (samples && preview) {
+        await input.setInputFiles(
+          [
+            "01.jpg",
+            "02.png",
+            "03.jpg",
+            "04.webp",
+            "05.png",
+            "06.jpg",
+            "07.png",
+            "08.jpg",
+          ].map((n) => join(samples, n)),
+        );
+        await expect(tiles).toHaveCount(8, { timeout: 60000 });
+        for (const [name, index, width] of [
+          ["smart", 0, 1440],
+          ["phone", 0, 390],
+          ["editorial", 3, 1280],
+          ["tablet", 2, 820],
+        ] as const) {
+          await page.setViewportSize({
+            width,
+            height: name === "editorial" ? 2200 : 1100,
+          });
+          const button = gallery.locator(".ma-modes button").nth(index);
+          await button.click();
+          await expect(button).toHaveAttribute("aria-pressed", "true");
+          await gallery.evaluate(async (el) => {
+            await document.fonts.ready;
+            await new Promise(requestAnimationFrame);
+            await Promise.all(
+              [...el.querySelectorAll("img")].map((img) => {
+                img.loading = "eager";
+                return img.decode();
+              }),
+            );
+          });
+          await gallery.screenshot({
+            path: join(preview, name + ".png"),
+            animations: "disabled",
+          });
+        }
+        await page.locator(".v-months button").nth(1).click();
+        await expect(gallery.locator(".ma-empty")).toBeVisible();
+        requests.clear();
+      }
+      await page.setViewportSize({ width: 390, height: 820 });
+      await input.evaluate((el) => {
+        const data = new DataTransfer();
+        for (let i = 0; i < 200; i++) {
+          const canvas = document.createElement("canvas");
+          canvas.width = [48, 96, 144][i % 3]!;
+          canvas.height = 96;
+          const ctx = canvas.getContext("2d")!;
+          ctx.fillStyle = "rgb(" + i + ",108,68)";
+          ctx.fillRect(0, 0, canvas.width, 96);
+          const raw = atob(canvas.toDataURL().split(",")[1]!);
+          data.items.add(
+            new File(
+              [Uint8Array.from(raw, (c) => c.charCodeAt(0))],
+              i + ".png",
+              { type: "image/png" },
+            ),
+          );
+        }
+        (el as HTMLInputElement).files = data.files;
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await expect(gallery.locator("progress")).toBeVisible();
+      await expect(tiles).toHaveCount(200, { timeout: 510000 });
+      const data = await (
+        await page.request.get(
+          api + "/albums/2024/" + (samples && preview ? 2 : 1),
+        )
+      ).json();
+      expect(
+        data.doc.photos.some((p: { id: string }) => requests.has(p.id)),
+      ).toBe(false);
+      expect(requests.size).toBeLessThan(200);
+      for (const width of [360, 768, 1440]) {
+        await page.setViewportSize({ width, height: 860 });
+        for (const button of await gallery.locator(".ma-modes button").all()) {
+          await button.click();
+          await expect(button).toHaveAttribute("aria-pressed", "true");
+          expect(
+            await tiles.evaluateAll((nodes) => {
+              const rects = nodes.map((node) => node.getBoundingClientRect());
+              const wall = nodes[0]!.parentElement!.getBoundingClientRect();
+              return (
+                rects.length === 200 &&
+                rects.every(
+                  (a, i) =>
+                    a.left >= wall.left - 1 &&
+                    a.right <= wall.right + 1 &&
+                    a.bottom <= wall.bottom + 1 &&
+                    a.width > 0 &&
+                    a.height > 0 &&
+                    !rects.some(
+                      (b, j) =>
+                        j < i &&
+                        a.left < b.right &&
+                        a.right > b.left &&
+                        a.top < b.bottom &&
+                        a.bottom > b.top,
+                    ),
+                )
+              );
+            }),
+          ).toBe(true);
+        }
+      }
+      expect(errors).toEqual([]);
     },
     "current",
   );
