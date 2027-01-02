@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -23,8 +23,9 @@ import {
   obligations,
   type Movement,
 } from "../../../shared/annual/money";
-import { mad, title, type Context, type Save } from "./common";
+import { mad, units, type Context, type Save } from "./common";
 import { Bar, Payroll } from "./Details";
+import { fold } from "../../../shared/search";
 import { Reports } from "./Reports";
 
 type WriteProps = { save: Save; busy: boolean };
@@ -111,7 +112,12 @@ function Transactions({ context, rows }: LedgerProps) {
   const [income, setIncome] = useState("");
   const [category, setCategory] = useState("");
   const [type, setType] = useState("");
-  const search = labelKey(query);
+  const search = fold(query).replace(/(\d),(?=\d)/g, "$1.");
+  const entries = context.book.entries;
+  const names = useMemo(
+    () => new Map(entries.map((e) => [e.id, e.name])),
+    [entries],
+  );
   const matches = rows.filter((m) => {
     const e = m.entry;
     return (
@@ -121,12 +127,15 @@ function Transactions({ context, rows }: LedgerProps) {
       (!income || income === source(m)) &&
       (!category || category === e.category) &&
       (!search ||
-        labelKey(
+        fold(
           [
-            title(e, context.book.entries),
+            kinds[e.kind],
+            e.name,
+            e.ref && names.get(e.ref),
             e.note,
             e.category,
-            mad(amount(e)).replaceAll(",", ""),
+            mad(amount(e)),
+            units(amount(e)),
           ].join(" "),
         ).includes(search))
     );

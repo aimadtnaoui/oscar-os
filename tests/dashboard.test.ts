@@ -199,3 +199,27 @@ it("compares the closing readings on both the first and last recorded days", () 
     list: [{ growth: 4n }],
   });
 });
+
+it("uses explicit goal and outstanding debt dates with a month-only fallback", () => {
+  const debt = {
+    ...record("legacy", "10001"),
+    name: "دين",
+    day: "2026-10-12",
+    deadline: "2027-04-22",
+  };
+  const b = book(
+    debt,
+    { ...target, deadline: "2027-04-27" },
+    { ...car, month: "2027-04", deadline: "2027-08-01" },
+    { ...goal("event"), month: "2027-04" },
+    { ...record("pay", "10000"), ref: debt.id },
+    record("earned", "10000"),
+  );
+  expect(reminders(b)).toMatchObject([
+    { kind: "appointment", date: "2027-04", overdue: false },
+    { kind: "debt", date: "2027-04-22", overdue: true, value: 1n },
+    { kind: "goal", date: "2027-04-27", overdue: false },
+  ]);
+  b.entries.push({ ...record("pay", "1"), id: "last", ref: debt.id });
+  expect(reminders(b).some((e) => e.kind === "debt")).toBe(false);
+});

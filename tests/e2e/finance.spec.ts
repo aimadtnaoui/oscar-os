@@ -96,6 +96,12 @@ test("cash, filters, reports and saved suggestions share one journal", async ({
   ).toHaveCount(0);
   await capture("overview", 1440, 1010);
   await capture("mobile", 390, 844);
+  expect(
+    await ledger
+      .locator(".f-title small")
+      .first()
+      .evaluate((el) => parseFloat(getComputedStyle(el).marginInlineStart)),
+  ).toBeGreaterThan(0);
   await button("التقارير").click();
   await expect(page.getByLabel("فترة التقرير")).toHaveValue("2027-04");
   await expect(page.locator(".f-trend")).toContainText("32.015");
@@ -105,6 +111,13 @@ test("cash, filters, reports and saved suggestions share one journal", async ({
   await expect(page.locator(".f-trend")).toContainText("32%");
   await button("العمليات").click();
   await capture("transactions", 1440, 1050);
+  const find = page.getByLabel("بحث في السجل");
+  for (const value of ["22800", "22.800", "٢٢٨٠٠"]) {
+    await find.fill(value);
+    await expect(ledger.locator("button")).toHaveCount(1);
+    await expect(ledger).toContainText("22.800");
+  }
+  await find.clear();
   await page.getByLabel("المصدر", { exact: true }).selectOption("Mavely");
   await expect(ledger.locator("button")).toHaveCount(2);
   await expect(ledger.locator("button").first()).toContainText("32.200");
@@ -135,7 +148,9 @@ test("cash, filters, reports and saved suggestions share one journal", async ({
   await expect(button("إخفاء مناسبة")).toHaveCount(0);
   await capture("sources", 390, 844);
   await button("العمليات").click();
-  await page.getByLabel("بحث في السجل").fill("رحلة");
+  await find.fill("25,25");
+  await expect(ledger).toContainText("رحلة");
+  await find.fill("رحلة");
   await expect(ledger.locator("button")).toHaveCount(1);
   await ledger.locator("button").click();
   await button("تعديل أو حذف").click();

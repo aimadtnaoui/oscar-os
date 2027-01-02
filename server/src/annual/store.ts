@@ -10,6 +10,7 @@ import type {
 import { firstYear } from "../../../shared/workspace.js";
 import { localDay, untilTomorrow } from "../../../shared/discipline.js";
 import {
+  actions,
   entry,
   labelChange,
   pinList,
@@ -202,6 +203,12 @@ function edits(
     return [old];
   }
   const e = cmd.put;
+  // This legacy retirement rule also applies on the next read. Do not accept
+  // a create/rename only to silently hide the resulting entry.
+  check(
+    !retiredOccasion(e, cmd.year),
+    "هذا العنوان مرتبط بمناسبة مؤرشفة لسنة 2027. اختر عنوانًا مختلفًا.",
+  );
   if (e.kind === "opening") {
     check(
       cmd.year === firstYear,
@@ -485,19 +492,28 @@ export function annual(access: OwnerAccess, key: string, input: RequestBody) {
           "SELECT DISTINCT year_number FROM annual_changes WHERE year_number<? ORDER BY year_number DESC",
           [year],
         );
+        // Keep years with no equipment visible, but don't fetch every financial
+        // entry again or issue one statement per year to render the archive.
+        const types = ["goal", ...actions.setup];
+        const [records] = await c.execute<RowDataPacket[]>(
+          selectEntries +
+            " WHERE c.year_number<? AND e.entry_type IN (" +
+            types.map(() => "?").join(",") +
+            ") ORDER BY c.year_number DESC,c.id,e.entity_key",
+          [year, ...types],
+        );
         const list = [];
+        let cursor = 0;
         for (const row of years) {
-          const [records] = await c.execute<RowDataPacket[]>(
-            selectEntries + " WHERE c.year_number=? ORDER BY c.id,e.entity_key",
-            [row.year_number],
+          const start = cursor;
+          while (records[cursor]?.year_number === row.year_number) cursor++;
+          const past = decode(records.slice(start, cursor));
+          const setups = new Set(
+            past.entries.filter((e) => e.mode === "setup").map((e) => e.id),
           );
-          const past = decode(records);
-          const setups = past.entries.filter((e) => e.mode === "setup");
           list.push({
             year: row.year_number,
-            items: past.entries.filter((e) =>
-              setups.some((g) => e.goal === g.id),
-            ),
+            items: past.entries.filter((e) => e.goal && setups.has(e.goal)),
           });
         }
         return list;

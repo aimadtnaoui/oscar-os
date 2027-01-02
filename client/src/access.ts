@@ -259,6 +259,7 @@ export function useAccess() {
       return;
     }
     const timer = setTimeout(() => {
+      serial.current++;
       setData(null);
       setError("انتهت الجلسة. سجّل الدخول من جديد.");
     }, data.remainingMs);
@@ -307,7 +308,9 @@ export function useAccess() {
       if (response.status === 409) {
         const latest = await request("session");
         if (!latest.ok) throw new Error();
-        setData(workspace.nullable().parse(await latest.json()));
+        const current = workspace.nullable().parse(await latest.json());
+        if (submission !== serial.current) return;
+        setData(current);
         setError(
           "تغيّرت الإعدادات على جهاز آخر. راجع القيم الجديدة وأعد المحاولة.",
         );
@@ -355,6 +358,7 @@ export function useAccess() {
       channel.current?.postMessage(path === "logout" ? "logout" : "refresh");
       return true;
     } catch {
+      if (submission !== serial.current) return;
       setError(
         path === "login"
           ? "تعذّر تسجيل الدخول. تحقّق من الاتصال وحاول مجددًا."

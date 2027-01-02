@@ -172,6 +172,14 @@ test("vault upgrade, private books, standalone collections and browser-only secr
       .setInputFiles({ name: "test.png", mimeType: "image/png", buffer: png });
     await expect(page.locator(".v-layer img")).toBeVisible();
     await saved();
+    await btn("صورة بارزة").click();
+    const layout = page.getByRole("dialog", { name: "إعادة ترتيب الصور" });
+    await expect(layout).toBeVisible();
+    await layout.getByText("إلغاء").click();
+    await btn("شبكة").click();
+    await layout.getByText("تطبيق الترتيب").click();
+    await expect(layout).toHaveCount(0);
+    await saved();
     const records: Stored[] = (
       await (
         await page.request.get(api + "/moments", { headers: mem.headers })
@@ -234,16 +242,58 @@ test("vault upgrade, private books, standalone collections and browser-only secr
     });
     await page.getByLabel("خيارات الكتاب").click();
     await btn("تصدير PDF").click();
-    await expect(page.locator("body")).toHaveAttribute("data-printed", "1");
+    // Chromium can spend several seconds encoding a full 3000 × 2000 print page.
+    await expect(page.locator("body")).toHaveAttribute("data-printed", "1", {
+      timeout: 15000,
+    });
     await page.getByLabel("خيارات الكتاب").click();
     await capture("moments", 1366);
     await capture("moments-mobile", 360);
     await expect(page.locator(".v-tabs button")).toHaveCount(4);
     await expect(btn("لوحة رؤيتي")).toHaveCount(0);
     await expect(btn("مستقبلي")).toHaveCount(0);
+    // The asynchronous print export must not outlive the open memory session.
+    await page.evaluate(() => {
+      const original = HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob = function (done, ...args) {
+        HTMLCanvasElement.prototype.toBlob = original;
+        original.call(
+          this,
+          (blob) => {
+            window.dispatchEvent(new Event("moments-denied"));
+            setTimeout(() => {
+              done(blob);
+              document.body.dataset.released = "true";
+            }, 0);
+          },
+          ...args,
+        );
+      };
+      window.print = () => {
+        document.body.dataset.printed = "after-lock";
+      };
+    });
+    await page.getByLabel("خيارات الكتاب").click();
+    await btn("تصدير PDF").click();
+    await expect(page.locator(".memory-gate")).toBeVisible({ timeout: 15000 });
+    await expect(page.locator("body")).toHaveAttribute("data-released", "true");
     await btn("بنك أفكاري").click();
+    await expect(page.locator("body")).toHaveAttribute("data-printed", "1");
     await page.getByPlaceholder("فكرة جديدة…").fill("مشروع");
     await btn("إضافة").click();
+    await btn("تصنيف جديد").click();
+    await page.getByLabel("اسم التصنيف").fill("مشاريع");
+    await capture("audit-category", 390);
+    await btn("حفظ التصنيف").click();
+    await saved();
+    await btn("تعديل التصنيف").click();
+    await expect(page.getByLabel("اسم التصنيف")).toHaveValue("مشاريع");
+    await page.getByLabel("اسم التصنيف").fill("مشاريع السنة");
+    await btn("حفظ التصنيف").click();
+    await saved();
+    await expect(
+      page.getByLabel("التصنيف", { exact: true }).locator("option:checked"),
+    ).toHaveText("مشاريع السنة");
     await btn("أرشفة").click();
     await saved();
     await btn("المرشحات").click();

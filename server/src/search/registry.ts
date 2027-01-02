@@ -394,8 +394,12 @@ export const registry: Adapter[] = [
     async run(ctx) {
       await scan(
         ctx,
-        "SELECT record_key search_id,payload FROM vault_records WHERE section_name='achievements' AND record_key>?",
-        [],
+        "SELECT record_key search_id,payload FROM vault_records WHERE section_name='achievements'" +
+          (ctx.input.year
+            ? " AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.day')) LIKE ?"
+            : "") +
+          " AND record_key>?",
+        ctx.input.year ? [ctx.input.year + "-%"] : [],
         (r) => {
           const d = decode<Of<"achievement">>(r.payload);
           const year = Number(d.day.slice(0, 4));

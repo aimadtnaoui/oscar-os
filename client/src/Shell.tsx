@@ -239,6 +239,12 @@ function Preferences({ data, access }: Props) {
           ))}
         </select>
       </label>
+      {p.currency !== "MAD" && (
+        <small>
+          يُحفظ تفضيل العملة فقط. الحسابات والمبالغ المعروضة بالدرهم المغربي دون
+          تحويل.
+        </small>
+      )}
       <div className="session-row">
         <span>إدارة السنوات</span>
         <YearPicker access={access} data={data} />

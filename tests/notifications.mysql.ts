@@ -41,6 +41,34 @@ it("12.3.4 upgrades 0016 and deduplicates deferred notices, overlapping runs and
     expect(
       await read("SELECT active_year,hour_cycle FROM owner_settings"),
     ).toEqual([{ active_year: 2027, hour_cycle: 12 }]);
+    const scheduled = (when: string) =>
+      db.withSession((tx, c) =>
+        candidates(tx, c, moroccanTime(when), defaults),
+      );
+    expect(
+      (await scheduled("2027-01-01T10:00")).some(
+        (n) => n.category === "planning",
+      ),
+    ).toBe(false);
+    expect(
+      (await scheduled("2027-02-01T10:00")).some(
+        (n) => n.category === "planning",
+      ),
+    ).toBe(true);
+    const photosOnly = async () =>
+      (await scheduled("2027-01-31T20:00")).some(
+        (n) => n.category === "moments",
+      );
+    expect(await photosOnly()).toBe(true);
+    const album = (photos: object[]) =>
+      exec(
+        "INSERT INTO vault_records(record_key, section_name, revision,request_key,payload) VALUES('album-2027-1','album',1,?,?) ON DUPLICATE KEY UPDATE payload=?",
+        [randomUUID(), JSON.stringify({ photos }), JSON.stringify({ photos })],
+      );
+    await album([{ trash: true }]);
+    expect(await photosOnly()).toBe(true);
+    await album([{ trash: true }, { id: randomUUID() }]);
+    expect(await photosOnly()).toBe(false);
     let now = new Date("2027-02-14T21:00Z");
     const access = {
       database: db,

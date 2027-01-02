@@ -48,6 +48,16 @@ export async function checkAnnual(
   expect((await post(colliding)).status).toBe(422);
   expect((await open()).entries).toEqual([]);
   await save({ initial: [goal] });
+  const occasion: Entry = {
+    kind: "goal",
+    mode: "event",
+    id: randomUUID(),
+    area: "life",
+    month: "2027-12",
+    name: "الخطوبة",
+  };
+  expect((await post({ put: occasion })).status).toBe(422);
+  expect((await open()).revision).toBe(book.revision);
   const income: Entry = {
     id: randomUUID(),
     kind: "earned",

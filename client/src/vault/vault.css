@@ -303,6 +303,16 @@
   max-height: 92dvh;
   padding: 18px;
 }
+.v-modal.v-compact {
+  width: min(92vw, 420px);
+}
+.v-compact label {
+  display: grid;
+  gap: 6px;
+}
+.vault .v-compact .v-tools {
+  margin: 18px 0 0;
+}
 .v-modal strong,
 .v-detail small {
   margin-inline-end: auto;

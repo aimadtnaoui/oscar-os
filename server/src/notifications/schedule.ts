@@ -1,4 +1,6 @@
 import { mad as money } from "../../../shared/dirham.js";
+import { standardGoals } from "../../../shared/monthly.js";
+import { albumKey } from "../../../shared/album.js";
 import { results } from "../monthly/results.js";
 import type { MySql2Database } from "drizzle-orm/mysql2";
 import { firstYear } from "../../../shared/workspace.js";
@@ -195,7 +197,7 @@ export async function candidates(
     if (
       due.has("planning") &&
       d.endsWith("-01") &&
-      !(await readPlan(c, month)).plan.goals.length
+      !standardGoals(month, (await readPlan(c, month)).plan).goals.length
     )
       list.push(notice("planning", month, "حدّد أهداف شهر " + month));
     if (
@@ -219,13 +221,26 @@ export async function candidates(
         );
     }
     if (due.has("moments") && shift(d, 1).endsWith("-01")) {
-      const [story] = await rows(
+      // Only the existence of a memory leaves SQL. Never fetch a caption, story or file.
+      const monthNumber = Number(d.slice(5, 7));
+      const [documented] = await rows(
         c,
-        `SELECT 1 AS documented FROM vault_records
-        WHERE section_name='moments' AND record_key=? AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.story')) REGEXP '[^[:space:]]'`,
-        ["story-" + y + "-" + Number(d.slice(5, 7))],
+        `SELECT 1 FROM vault_records
+        WHERE section_name='moments' AND record_key=? AND
+          (JSON_UNQUOTE(JSON_EXTRACT(payload,'$.story')) REGEXP '[^[:space:]]'
+           OR JSON_LENGTH(payload,'$.photos')>0)
+        UNION ALL
+        SELECT 1 FROM vault_records r
+        WHERE section_name='album' AND record_key=? AND EXISTS (
+          SELECT 1 FROM JSON_TABLE(r.payload,'$.photos[*]'
+            COLUMNS (trashed INT PATH '$.trash')) AS p WHERE COALESCE(p.trashed,0)=0
+        ) LIMIT 1`,
+        [
+          "story-" + y + "-" + monthNumber,
+          albumKey({ year: y, month: monthNumber }),
+        ],
       );
-      if (!story)
+      if (!documented)
         list.push(notice("moments", d, "دوّن ذكريات شهر " + d.slice(0, 7)));
     }
     if (

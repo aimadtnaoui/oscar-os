@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { ArrowDownToLine, ArrowUp, Trash2, Type } from "lucide-react";
 import type { Layer, Of } from "../../../shared/vault";
 import { Problem, type Shelf } from "./shelf";
-import { picture, Picker, imageTypes, Photo, download } from "./media";
+import { Modal, picture, Picker, imageTypes, Photo, download } from "./media";
 import { clamp, fonts, layout, renderArt } from "./art";
 
 type CanvasDoc = Of<"story"> | Of<"page">;
@@ -83,12 +83,13 @@ export function Collage({ s, doc }: { s: Shelf; doc: CanvasDoc }) {
       : layout(updated.map((a) => a.id));
     s.change({ ...current, photos: updated, layers: next });
   }
+  const [pending, confirmTemplate] = useState<string>();
   function template(mode: string) {
-    if (
-      layers.length &&
-      !confirm("إعادة ترتيب الصور وضبط القص؟ ستبقى النصوص والأصول محفوظة.")
-    )
-      return;
+    if (layers.length) confirmTemplate(mode);
+    else apply(mode);
+  }
+  function apply(mode: string) {
+    confirmTemplate(undefined);
     const ids = layers.filter((l) => l.type === "photo").map((l) => l.id);
     put([
       ...layout([...new Set([...ids, ...photos.map((p) => p.id)])], mode),
@@ -97,6 +98,23 @@ export function Collage({ s, doc }: { s: Shelf; doc: CanvasDoc }) {
   }
   return (
     <div className="v-collage">
+      {pending && (
+        <Modal
+          compact
+          title="إعادة ترتيب الصور"
+          close={() => confirmTemplate(undefined)}
+        >
+          <p>
+            هل تريد إعادة ترتيب الصور وضبط القص؟ ستبقى النصوص والأصول محفوظة.
+          </p>
+          <div className="v-tools">
+            <button className="v-gold" onClick={() => apply(pending)}>
+              تطبيق الترتيب
+            </button>
+            <button onClick={() => confirmTemplate(undefined)}>إلغاء</button>
+          </div>
+        </Modal>
+      )}
       <div className="v-tools">
         <Picker s={s} multiple accept={imageTypes} take={add} />
         {doc.kind === "page" && (

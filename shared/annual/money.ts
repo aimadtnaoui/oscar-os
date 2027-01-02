@@ -123,8 +123,19 @@ export function payslips(rows: Entry[], year: number) {
     left: bigint;
     advance: bigint;
   }[] = [];
+  const related = new Map<string, Entry[]>();
+  for (const e of rows) {
+    if (
+      !e.ref ||
+      (e.kind !== "wage" && e.kind !== "advance" && e.kind !== "salary")
+    )
+      continue;
+    const list = related.get(e.ref) ?? [];
+    list.push(e);
+    related.set(e.ref, list);
+  }
   for (const staff of rows.filter((e) => e.kind === "staff")) {
-    const list = rows.filter((e) => e.ref === staff.id);
+    const list = related.get(staff.id) ?? [];
     const changes = list.filter((e) => e.kind === "wage").sort(byDay);
     const payments = list.filter(
       (e) => e.kind === "salary" || e.kind === "advance",
@@ -183,10 +194,11 @@ export function payslips(rows: Entry[], year: number) {
   return result;
 }
 export function obligations(rows: Entry[], year: number) {
+  const settled = new Set(
+    rows.filter((e) => e.kind === "settle").map((e) => e.ref),
+  );
   const open = rows.filter(
-    (e) =>
-      e.kind === "commitment" &&
-      !rows.some((p) => p.kind === "settle" && p.ref === e.id),
+    (e) => e.kind === "commitment" && !settled.has(e.id),
   );
   const salaries = payslips(rows, year);
   return {

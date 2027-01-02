@@ -1,3 +1,4 @@
+import { memory } from "./lease";
 import { PrivateImage, mediaBlob } from "./PrivateMedia";
 import { MonthlyAlbum } from "./MonthlyAlbum";
 import { useAlbums } from "./albumStore";
@@ -145,7 +146,16 @@ type Sheet = { heading: string; text?: string; image?: string | undefined };
 function Book({ s, volume }: { s: Shelf; volume: Of<"volume"> }) {
   const [sheets, set] = useState<Sheet[]>([]);
   const { year, library, cover } = volume;
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   async function print() {
+    const grant = memory();
+    const active = () => mounted.current && grant === memory();
     const pages: Sheet[] = [
       {
         heading:
@@ -159,6 +169,7 @@ function Book({ s, volume }: { s: Shelf; volume: Of<"volume"> }) {
           ? s.list("story").sort((a, b) => a.month - b.month)
           : ordered(s);
       for (const d of docs) {
+        if (!active()) return;
         if (
           d.year !== year ||
           (!d.layers.length && d.kind === "story" && !d.story)
@@ -172,13 +183,14 @@ function Book({ s, volume }: { s: Shelf; volume: Of<"volume"> }) {
             : undefined,
         });
       }
+      if (!active()) return;
       flushSync(() => set(pages));
       for (const img of document.querySelectorAll<HTMLImageElement>(
         ".v-print img",
       ))
         await img.decode();
       await document.fonts.ready;
-      window.print();
+      if (active()) window.print();
     } finally {
       set([]);
       for (const p of pages)
