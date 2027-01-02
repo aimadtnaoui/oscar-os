@@ -50,6 +50,7 @@ test("signs in the owner, persists settings on another device and preserves past
     await page.getByRole("link", { name: "الإعدادات" }).click();
     await page.getByLabel("عملة العرض").selectOption("EUR");
     await expect(page.getByLabel("عملة العرض")).toHaveValue("EUR");
+    await expect(page.getByText(/بالدرهم المغربي دون تحويل/)).toBeVisible();
     await page.getByLabel("المنطقة الزمنية").selectOption("UTC");
     await expect(page.getByLabel("المنطقة الزمنية")).toHaveValue("UTC");
     await page.getByLabel("تنسيق الساعة").selectOption("12");

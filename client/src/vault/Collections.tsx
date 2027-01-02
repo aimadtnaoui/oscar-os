@@ -13,7 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { priorities, recordKey, stages, type Of } from "../../../shared/vault";
-import { Files, imageTypes, Photo, picture, Picker } from "./media";
+import { Modal, Files, imageTypes, Photo, picture, Picker } from "./media";
 import { fileURL, Problem, type Shelf } from "./shelf";
 const categories = {
   ideas: [
@@ -46,18 +46,53 @@ function Detail({ s, d, tags }: { s: Shelf; d: Entry; tags: Of<"tags"> }) {
   ) => s.change({ ...d, ...change });
   const created = s.rows.get(recordKey(d))!.created;
   const custom = Object.hasOwn(tags.labels, d.category);
-  function label(edit: boolean) {
-    const value = prompt(
-      "اسم التصنيف",
-      edit ? tags.labels[d.category] : "",
-    )?.trim();
-    if (!value || value.length > 80) return;
-    const key = edit ? d.category : crypto.randomUUID();
-    s.change({ ...tags, labels: { ...tags.labels, [key]: value } });
-    update({ category: key });
+  const [editing, edit] = useState<"add" | "rename">();
+  const [label, setLabel] = useState("");
+  function begin(rename: boolean) {
+    setLabel(rename ? (tags.labels[d.category] ?? "") : "");
+    edit(rename ? "rename" : "add");
   }
   return (
     <div className="v-detail">
+      {editing && (
+        <Modal
+          title={editing === "rename" ? "تعديل التصنيف" : "تصنيف جديد"}
+          close={() => edit(undefined)}
+          compact
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const value = label.trim();
+              if (!value) return;
+              const key =
+                editing === "rename" ? d.category : crypto.randomUUID();
+              s.change({ ...tags, labels: { ...tags.labels, [key]: value } });
+              if (editing === "add") update({ category: key });
+              edit(undefined);
+            }}
+          >
+            <label>
+              اسم التصنيف
+              <input
+                dir="auto"
+                value={label}
+                maxLength={80}
+                required
+                onChange={(e) => setLabel(e.target.value)}
+              />
+            </label>
+            <div className="v-tools">
+              <button className="v-gold" disabled={!label.trim()}>
+                حفظ التصنيف
+              </button>
+              <button type="button" onClick={() => edit(undefined)}>
+                إلغاء
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
       <div className="v-line">
         <small>
           {new Intl.DateTimeFormat("ar-MA", {
@@ -124,8 +159,8 @@ function Detail({ s, d, tags }: { s: Shelf; d: Entry; tags: Of<"tags"> }) {
             </option>
           ))}
         </select>
-        <button onClick={() => label(false)}>تصنيف جديد</button>
-        {custom && <button onClick={() => label(true)}>تعديل التصنيف</button>}
+        <button onClick={() => begin(false)}>تصنيف جديد</button>
+        {custom && <button onClick={() => begin(true)}>تعديل التصنيف</button>}
         {d.kind === "idea" && (
           <>
             <select

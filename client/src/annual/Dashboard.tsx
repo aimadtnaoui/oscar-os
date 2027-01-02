@@ -557,6 +557,7 @@ function Groups({ context, month }: { context: Context; month: string }) {
 const icons = {
   negative: Wallet,
   commitment: Coins,
+  debt: HandCoins,
   salary: AlarmClock,
   appointment: CalendarDays,
   goal: Target,

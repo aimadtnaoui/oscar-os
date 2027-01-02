@@ -131,7 +131,13 @@ export function nextSession(day: string) {
 
 type Alert = {
   kind:
-    "salary" | "commitment" | "negative" | "appointment" | "goal" | "treatment";
+    | "salary"
+    | "commitment"
+    | "debt"
+    | "negative"
+    | "appointment"
+    | "goal"
+    | "treatment";
   label: string;
   date: string;
   overdue: boolean;
@@ -169,18 +175,31 @@ export function reminders(book: Book, totals = balance(book.entries)) {
         overdue: e.day! < today,
         value: amount(e),
       });
+  for (const e of entries) {
+    const left = totals.loans.get(e.id);
+    if (left && e.deadline && e.deadline <= upcoming)
+      list.push({
+        kind: "debt",
+        label: "دين · " + e.name,
+        date: e.deadline,
+        overdue: e.deadline < today,
+        value: left,
+      });
+  }
   for (const g of entries.filter(isGoal)) {
+    const date = g.deadline ?? g.month;
     if (
-      g.month &&
-      g.month >= today.slice(0, 7) &&
-      g.month <= upcoming.slice(0, 7) &&
+      date &&
+      (g.deadline
+        ? date <= upcoming
+        : date >= today.slice(0, 7) && date <= upcoming.slice(0, 7)) &&
       !progress(g, book, totals).done
     )
       list.push({
         kind: g.mode === "event" ? "appointment" : "goal",
         label: g.name,
-        date: g.month,
-        overdue: false,
+        date,
+        overdue: !!g.deadline && date < today,
       });
     const rows = entries.filter((e) => e.goal === g.id);
     for (const e of rows)

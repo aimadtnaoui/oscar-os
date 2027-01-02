@@ -1,6 +1,7 @@
 import type { Art, Layer } from "../../../shared/vault";
 import { mediaBlob } from "./PrivateMedia";
 import { jpeg } from "./media";
+import { memory } from "./lease";
 
 export const fonts = {
   arabic: '"IBM Plex Sans Arabic"',
@@ -41,6 +42,10 @@ export function layout(
   });
 }
 export async function renderArt(art: Art) {
+  const grant = memory();
+  const check = () => {
+    if (grant !== memory()) throw new Error("MOMENTS locked");
+  };
   const canvas = document.createElement("canvas");
   canvas.width = 3000;
   canvas.height = 2000;
@@ -49,9 +54,10 @@ export async function renderArt(art: Art) {
   ctx.fillStyle = "#151515";
   ctx.fillRect(0, 0, 1200, 800);
   ctx.imageSmoothingQuality = "high";
-  await document.fonts.ready;
   try {
+    await document.fonts.ready;
     for (const layer of art.layers) {
+      check();
       const x = layer.x * 1200,
         y = layer.y * 800;
       if (layer.type === "text") {
@@ -90,7 +96,9 @@ export async function renderArt(art: Art) {
         original.removeAttribute("src");
       }
     }
-    return await jpeg(canvas, 0.96);
+    const image = await jpeg(canvas, 0.96);
+    check();
+    return image;
   } finally {
     canvas.width = 0;
   }

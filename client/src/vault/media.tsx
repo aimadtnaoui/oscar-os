@@ -152,10 +152,12 @@ export function Picker({
   );
 }
 export function Modal({
+  compact,
   title,
   children,
   close,
 }: {
+  compact?: boolean;
   title: string;
   children: ReactNode;
   close: () => void;
@@ -168,7 +170,7 @@ export function Modal({
   }, []);
   return (
     <dialog
-      className="v-modal"
+      className={compact ? "v-modal v-compact" : "v-modal"}
       ref={dialog}
       onCancel={close}
       aria-label={title}
