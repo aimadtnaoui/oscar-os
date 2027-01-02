@@ -124,7 +124,11 @@ export const command = z.discriminatedUnion("action", [
     label: text(60).min(1),
   }),
   z.strictObject({ action: z.literal("revoke"), device }),
-  z.strictObject({ action: z.literal("test"), device }),
+  z.strictObject({
+    action: z.literal("test"),
+    device,
+    delay: z.literal(30).optional(),
+  }),
 ]);
 export type Command = z.infer<typeof command>;
 export type Notice = {

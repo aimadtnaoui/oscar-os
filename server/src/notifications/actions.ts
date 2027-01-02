@@ -1,3 +1,4 @@
+import { setTimeout as wait } from "node:timers/promises";
 import { receipt, issued } from "../history.js";
 import type { OwnerAccess } from "../owner/routes.js";
 import {
@@ -286,13 +287,44 @@ export async function act(
   );
   if (typeof result === "number" || !("test" in result)) return result;
   if (!keys || !result.test) return 503;
-  const sent = await send(current, result.test, keys, true);
+  const sealed = result.test;
+  if (cmd.action === "test" && cmd.delay === 30) {
+    // One user-requested lock-screen test, never the notification scheduler.
+    // No open request or DB connection while waiting. A restart drops the test.
+    void wait(30000, undefined, { ref: false })
+      .then(async () => {
+        const active = await access.database.withSession(async (_, c) => {
+          if (!(await config(c)).preferences.enabled) return false;
+          const [device] = await rows(
+            c,
+            "SELECT sealed FROM push_devices WHERE device_id=? AND tested_ms=? AND session_id=?",
+            [current, ms, session],
+          );
+          return device?.sealed === sealed;
+        });
+        if (active) await sendTest(access.database, current, sealed, keys);
+      })
+      .catch(() => {
+        /* A test is never retried or logged with subscription data. */
+      });
+    return { scheduled: true };
+  }
+  return sendTest(access.database, current, sealed, keys);
+}
+
+async function sendTest(
+  database: OwnerAccess["database"],
+  current: string,
+  sealed: string,
+  keys: Keys,
+) {
+  const sent = await send(current, sealed, keys, true);
   if (sent === "expired")
-    await access.database.withSession(async (_, c) => {
+    await database.withSession(async (_, c) => {
       await write(
         c,
-        "UPDATE push_devices SET sealed=NULL WHERE device_id=? AND sealed=?",
-        [current, result.test!],
+        "UPDATE push_devices SET sealed=NULL WHERE device_id=? AND BINARY sealed=?",
+        [current, sealed],
       );
     });
   return sent === "sent" ? { ok: true } : sent === "expired" ? 410 : 503;

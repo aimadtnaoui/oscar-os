@@ -9,6 +9,13 @@ let promptEvent: InstallEvent | undefined;
 let installed = false;
 const display = window.matchMedia("(display-mode: standalone)");
 
+export function registerWorker() {
+  return navigator.serviceWorker.register("/sw.js", {
+    scope: "/",
+    updateViaCache: "none",
+  });
+}
+
 export function initializePwa() {
   // The event can arrive on the login screen, long before settings opens.
   window.addEventListener("beforeinstallprompt", (event) => {
@@ -25,11 +32,9 @@ export function initializePwa() {
     window.isSecureContext
   ) {
     // The browser checks the script again on navigation. Never reload a live form.
-    void navigator.serviceWorker
-      .register("/sw.js", { updateViaCache: "none" })
-      .catch(() => {
-        // Browsers that disable service workers can still use the website.
-      });
+    void registerWorker().catch(() => {
+      // Browsers that disable service workers can still use the website.
+    });
   }
 }
 

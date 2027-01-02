@@ -1,5 +1,6 @@
 import type { Command } from "../../../shared/notifications";
 import { activationFailure } from "./activationDiagnostic";
+import { stopLocalPush } from "./local";
 import { request } from "../access";
 
 export async function notify<T = unknown>(
@@ -15,11 +16,17 @@ export async function notify<T = unknown>(
   if (!res?.ok) {
     if (stage) throw activationFailure(stage, res);
     if (res?.status === 409)
-      throw Error("تغيّرت البيانات. أغلق الإعدادات وافتحها مجددًا.");
+      throw Error(
+        cmd.action === "test"
+          ? "تحقّق من تفعيل الإشعارات وجدّد اشتراك هذا الجهاز."
+          : "تغيّرت البيانات. أغلق الإعدادات وافتحها مجددًا.",
+      );
     if (res?.status === 422) throw Error("اختر موعدًا قادمًا بتوقيت المغرب.");
     if (res?.status === 429) throw Error("انتظر دقيقة قبل إعادة التجربة.");
-    if (res?.status === 410)
+    if (res?.status === 410) {
+      if (cmd.action === "test") await stopLocalPush(cmd.device);
       throw Error("انتهى اشتراك هذا الجهاز. فعّله مجددًا.");
+    }
     if (cmd.action === "test")
       throw Error("تعذّر الاتصال بخدمة الإشعارات. تحقّق من الإعدادات والاتصال.");
     throw Error("تعذّر تحديث الإشعارات. تحقّق من الاتصال وأعد المحاولة.");

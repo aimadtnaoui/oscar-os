@@ -10,6 +10,7 @@ import {
   packet,
   seal,
   validSubscription,
+  vapid,
 } from "../server/src/notifications/push";
 import {
   preferences,
@@ -177,11 +178,31 @@ it("requires independent cron authorization and validates HTTPS push service end
     "https://me@web.push.apple.com/a",
   ])
     expect(validSubscription({ ...sub, endpoint })).toBe(false);
+  const env = {
+    VAPID_PUBLIC_KEY: keys.publicKey,
+    VAPID_PRIVATE_KEY: keys.privateKey,
+    VAPID_SUBJECT: keys.subject,
+  };
+  expect(vapid(env)?.publicKey).toBe(keys.publicKey);
+  expect(
+    vapid({ ...env, VAPID_PUBLIC_KEY: generateVAPIDKeys().publicKey }),
+  ).toBeUndefined();
   const data = seal(sub, keys);
   expect(data).not.toContain(sub.keys.auth);
   expect(data).not.toContain(sub.endpoint);
   expect(() => packet(hash("wrong"), data, keys, false)).toThrow();
   const payload = packet(hash(sub.endpoint), data, keys, false);
+  const probe = packet(hash(sub.endpoint), data, keys, true);
+  expect(probe.headers.Urgency).toBe("high");
+  expect(probe.headers.Topic).toBe("oscar-test");
+  expect(probe.headers["Content-Encoding"]).toBe("aes128gcm");
+  const device = hash(sub.endpoint);
+  expect(command.safeParse({ action: "test", device, delay: 30 }).success).toBe(
+    true,
+  );
+  expect(command.safeParse({ action: "test", device, delay: 31 }).success).toBe(
+    false,
+  );
   expect(payload.headers.Authorization).toMatch(/^vapid /);
   expect(payload.headers["Content-Encoding"]).toBe("aes128gcm");
   expect([201, 404, 410, 429, 500, 403].map(outcome)).toEqual([
@@ -222,6 +243,10 @@ it("push displays a fixed message and a fixed in-app path for arbitrary payloads
   await done;
   expect(shown).toContain("OSCAR OS");
   expect(shown).not.toContain(bad);
+  events.push!({ waitUntil, data: { text: () => "test" } });
+  await done;
+  expect(shown).toContain("هذا إشعار تجريبي.");
+  expect(shown).toContain("oscar-test");
   events.notificationclick!({
     waitUntil,
     notification: { close() {}, data: { url: "https://example.org" } },

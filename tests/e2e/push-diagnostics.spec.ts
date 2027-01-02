@@ -1,12 +1,13 @@
 import { test, expect } from "@playwright/test";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { generateVAPIDKeys } from "web-push";
 import { defaults } from "../../shared/notifications";
 
 test("activation reports only safe stages and names in the existing alert", async ({
   page,
 }) => {
   const marker = randomUUID();
-  const publicKey = randomBytes(65).toString("base64url");
+  const publicKey = generateVAPIDKeys().publicKey;
   let requests = 0;
   await page.route("**/api/session", (route) =>
     route.fulfill({
@@ -29,14 +30,17 @@ test("activation reports only safe stages and names in the existing alert", asyn
     if (action === "subscribe") {
       requests++;
       if (requests === 1) return route.fulfill({ status: 403, body: marker });
-      return route.fulfill({ json: { ok: true } });
+      return route.fulfill({ json: { registered: marker } });
     }
     if (requests === 2) return route.fulfill({ status: 503, body: marker });
     return route.fulfill({
       json: {
         publicKey,
         preferences: defaults,
-        devices: [],
+        devices:
+          requests > 3
+            ? [{ id: marker, current: true, registered: 0, label: "Android" }]
+            : [],
         reminders: [],
         revision: 0,
       },
@@ -50,7 +54,9 @@ test("activation reports only safe stages and names in the existing alert", asyn
     });
     Object.defineProperty(window, "PushManager", { value: class {} });
     Object.defineProperty(navigator, "serviceWorker", {
-      value: Object.assign(new EventTarget(), { register: async () => ({}) }),
+      value: Object.assign(new EventTarget(), {
+        register: async () => undefined,
+      }),
     });
   });
   await page.goto("/#settings");
@@ -65,8 +71,18 @@ test("activation reports only safe stages and names in the existing alert", asyn
   async function attempt(step: string) {
     await page.evaluate(
       ({ step, marker }) => {
+        Object.defineProperty(Notification, "permission", {
+          configurable: true,
+          value: step === "DENIED" ? "default" : "granted",
+        });
         Notification.requestPermission = async () =>
           step === "DENIED" ? "denied" : "granted";
+        Object.defineProperty(navigator, "onLine", {
+          configurable: true,
+          value: step !== "OFFLINE",
+        });
+        let old = ["REFRESH", "COOKIE", "success"].includes(step);
+        let mismatch = false;
         const decode = window.atob;
         if (step === "VAPID")
           window.atob = () => {
@@ -78,15 +94,48 @@ test("activation reports only safe stages and names in the existing alert", asyn
           value: async () => {
             if (step === "SW") throw new DOMException(marker, "SecurityError");
             if (step === "MISSING") return undefined;
+            const worker = Object.assign(new EventTarget(), {
+              state: step === "API" ? "activating" : "activated",
+              scriptURL: location.origin + "/sw.js",
+            });
+            if (step === "API")
+              Object.defineProperty(navigator.serviceWorker, "ready", {
+                configurable: true,
+                value: new Promise<void>((resolve) =>
+                  setTimeout(() => {
+                    worker.state = "activated";
+                    worker.dispatchEvent(new Event("statechange"));
+                    resolve();
+                  }, 120),
+                ),
+              });
             return {
-              active: step !== "INACTIVE",
+              scope: location.origin + (step === "SCOPE" ? "/other/" : "/"),
+              active: step === "INACTIVE" ? null : worker,
               pushManager: {
                 async getSubscription() {
+                  if (worker.state !== "activated") throw Error("early read");
+                  if (old)
+                    return {
+                      endpoint: "https://example.invalid/" + marker,
+                      options: { applicationServerKey: null },
+                      expirationTime:
+                        step === "success" ? Date.now() - 1000 : null,
+                      unsubscribe: async () => {
+                        if (
+                          step === "COOKIE" ||
+                          (step === "REFRESH" && !mismatch)
+                        )
+                          throw Error("hidden key must be preserved");
+                        old = false;
+                        return true;
+                      },
+                    };
                   if (step === "LOOKUP")
                     throw new DOMException(marker, "InvalidStateError");
                   if (step === "UNSUB")
                     return {
-                      options: {},
+                      options: { applicationServerKey: new ArrayBuffer(65) },
                       unsubscribe: async () => {
                         throw new DOMException(marker, "NetworkError");
                       },
@@ -94,6 +143,32 @@ test("activation reports only safe stages and names in the existing alert", asyn
                   return null;
                 },
                 async subscribe() {
+                  if (old && step === "REFRESH") {
+                    mismatch = true;
+                    throw new DOMException(
+                      "A subscription with a different applicationServerKey already exists",
+                      "InvalidStateError",
+                    );
+                  }
+                  if (old && step === "success")
+                    throw Error("expired registration");
+                  if (step === "STORAGE")
+                    throw new DOMException(
+                      "Registration failed - storage error " + marker,
+                      "AbortError",
+                    );
+                  if (step === "NETWORK")
+                    throw new DOMException(
+                      "Registration failed - could not connect to push server " +
+                        marker,
+                      "AbortError",
+                    );
+                  if (step === "SERVICE")
+                    throw new DOMException(
+                      "Registration failed - push service not available " +
+                        marker,
+                      "AbortError",
+                    );
                   if (step === "SUB")
                     throw new DOMException(marker, "AbortError");
                   if (step === "UNKNOWN")
@@ -119,25 +194,39 @@ test("activation reports only safe stages and names in the existing alert", asyn
   }
   for (const [step, name] of Object.entries({
     DENIED: "PermissionDenied",
+    OFFLINE: "NetworkError",
     SW: "SecurityError",
     MISSING: "RegistrationMissing",
     INACTIVE: "WorkerInactive",
+    SCOPE: "WorkerScopeMismatch",
     VAPID: "InvalidCharacterError",
     LOOKUP: "InvalidStateError",
     UNSUB: "NetworkError",
     SUB: "AbortError",
+    STORAGE: "AbortError",
+    SERVICE: "AbortError",
+    NETWORK: "AbortError",
     UNKNOWN: "UnknownError",
     DATA: "DataError",
     API: "HTTPError (HTTP 403)",
     REFRESH: "HTTPError (HTTP 503)",
+    COOKIE: "InvalidStateError",
   })) {
     await attempt(step);
-    await expect(alert).toContainText(
-      "PUSH-" + (step === "UNKNOWN" ? "SUB" : step) + " · " + name,
-    );
+    const reason = ["STORAGE", "NETWORK", "SERVICE"].includes(step);
+    const stage =
+      step === "UNKNOWN" || reason
+        ? "SUB"
+        : step === "COOKIE"
+          ? "REFRESH"
+          : step;
+    await expect(alert).toContainText("PUSH-" + stage + " · " + name);
+    if (reason) await expect(alert).toContainText(step);
     await expect(alert).not.toContainText(marker);
     await expect(alert).not.toContainText(publicKey);
-    expect(requests).toBe(step === "REFRESH" ? 2 : step === "API" ? 1 : 0);
+    expect(requests).toBe(
+      step === "COOKIE" ? 3 : step === "REFRESH" ? 2 : step === "API" ? 1 : 0,
+    );
   }
   await attempt("success");
   await expect(area.getByRole("status")).toHaveText("تم تفعيل هذا الجهاز.");

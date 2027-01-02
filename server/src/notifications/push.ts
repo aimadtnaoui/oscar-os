@@ -122,6 +122,7 @@ export function packet(id: string, sealed: string, keys: Keys, test: boolean) {
     test ? "test" : "inbox",
     {
       TTL: 120,
+      ...(test ? { urgency: "high" as const } : {}),
       topic: test ? "oscar-test" : "oscar-inbox",
       vapidDetails: keys,
       contentEncoding: "aes128gcm",

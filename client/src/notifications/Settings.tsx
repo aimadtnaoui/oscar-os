@@ -11,6 +11,7 @@ import {
   type Configuration,
   type Reminder,
 } from "../../../shared/notifications";
+import { activationFailure } from "./activationDiagnostic";
 import { message, notify } from "./api";
 import { Devices, type Run } from "./Devices";
 
@@ -75,12 +76,23 @@ function Options() {
     fail("");
     say("");
     try {
-      await work();
+      const result = await work();
       const next = await notify<Configuration>(
         { action: "settings" },
         refreshStage,
       );
       set(next);
+      if (
+        refreshStage &&
+        (!result ||
+          typeof result !== "object" ||
+          !("registered" in result) ||
+          !next.devices.some((d) => d.current && d.id === result.registered))
+      )
+        throw activationFailure(
+          "REFRESH",
+          new DOMException("", "InvalidStateError"),
+        );
       if (next.revision !== data.revision) {
         if (
           JSON.stringify(draft) !== JSON.stringify(data.preferences) &&
